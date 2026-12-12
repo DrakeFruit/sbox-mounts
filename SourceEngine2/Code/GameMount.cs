@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 
 namespace SourceEngine2;
 
-/// <summary>Mount compiled models, materials and textures from a Source 2 game's Steam installation.</summary>
-public abstract class GameMount : BaseGameMount
+/// <summary>Mount compiled model, animation and surface assets from a Source 2 game's Steam installation.</summary>
+public abstract partial class GameMount : BaseGameMount
 {
 	/// <summary>The directory VPK or loose assets folder, relative to the Steam installation directory.</summary>
 	protected abstract string ContentPath { get; }
@@ -114,16 +114,28 @@ public abstract class GameMount : BaseGameMount
 	{
 		foreach ( var path in paths )
 		{
-			var type = Path.GetExtension( path.AsSpan() ) switch
+			var extension = Path.GetExtension( path.AsSpan() );
+			var type = extension switch
 			{
 				".vtex_c" => ResourceType.Texture,
 				".vmat_c" => ResourceType.Material,
 				".vmdl_c" => ResourceType.Model,
+				".vnmclip_c" or ".anim_c" => ResourceType.AnimationClip,
+				".vnmskel_c" or ".skel_c" => ResourceType.AnimationSkeleton,
 				_ => (ResourceType?)null
 			};
 
 			if ( !type.HasValue || path.StartsWith( "panorama/", StringComparison.OrdinalIgnoreCase ) || (archiveIndex > 0 && archives.IsShadowed( path, archiveIndex )) ) continue;
-			context.Add( type.Value, path[..^2], new Asset( read ) );
+			var name = path[..^2];
+			ResourceLoader loader = type switch
+			{
+				ResourceType.Model => new ModelAsset( read ),
+				ResourceType.AnimationClip or ResourceType.AnimationSkeleton => new AnimationAsset( read, name ),
+				_ => new Asset( read )
+			};
+			if ( extension is ".vnmclip_c" or ".vnmskel_c" )
+				name = Path.ChangeExtension( name, type == ResourceType.AnimationClip ? ".anim" : ".skel" );
+			context.Add( type.Value, name, loader );
 		}
 	}
 
@@ -162,18 +174,20 @@ public abstract class GameMount : BaseGameMount
 		}
 	}
 
-	sealed class Asset( Func<string, byte[]> read ) : ResourceLoader<GameMount>
+	class Asset( Func<string, byte[]> read ) : ResourceLoader<GameMount>
 	{
+		protected Func<string, byte[]> Read { get; } = read;
+
 		Material ResolveMaterial( string path ) => Host.FindMaterial( RelativePath, path ) is { } uri ? Material.Load( uri ) : null;
 		Texture ResolveTexture( string path ) => Host.FindDependency( path ) is { } uri ? Texture.Load( uri, false ) : null;
 
 		protected override object Load()
 		{
-			var bytes = read( RelativePath );
+			var bytes = Read( RelativePath );
 			if ( bytes is null ) return null;
 			return Type switch
 			{
-				ResourceType.Model => Model.FromVmdl( Path, bytes, read, ResolveMaterial ),
+				ResourceType.Model => Model.FromVmdl( Path, bytes, Read, ResolveMaterial ),
 				ResourceType.Material => Host.LoadMaterial( Path, bytes, ResolveTexture ),
 				ResourceType.Texture => Texture.FromVtex( bytes ),
 				_ => null

@@ -9,53 +9,6 @@ using KV = System.Collections.Generic.Dictionary<string, object>;
 
 namespace SourceEngine2;
 
-public abstract partial class GameMount
-{
-	/// <summary>Clip paths authored in a legacy model or one of its referenced animation groups.</summary>
-	public IEnumerable<string> GetAnimationClips( string modelPath ) =>
-		GetByPath( modelPath ) is ModelAsset model ? model.Animations.Names.Select( name => $"{model.Path}/{name}.anim" ) : [];
-
-	sealed class ModelAsset( Func<string, byte[]> read ) : Asset( read )
-	{
-		LegacyAnimations animations;
-		public LegacyAnimations Animations
-		{
-			get { lock ( this ) return animations ??= new LegacyAnimations( RelativePath, Read ); }
-		}
-
-		protected override ResourceLoader ResolveChild( string name, out ResourceType type )
-		{
-			type = default;
-			bool skeleton = name.Equals( "skeleton.skel", StringComparison.OrdinalIgnoreCase );
-			if ( !skeleton && !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) ) return null;
-
-			var animations = Animations;
-
-			if ( skeleton && animations.HasSkeleton )
-			{
-				type = ResourceType.AnimationSkeleton;
-				return new SkeletonAsset( animations );
-			}
-			if ( !skeleton && animations.Find( name[..^5] ) is { } clip )
-			{
-				type = ResourceType.AnimationClip;
-				return new ClipAsset( clip );
-			}
-			return null;
-		}
-	}
-
-	sealed class SkeletonAsset( LegacyAnimations animations ) : ResourceLoader<GameMount>
-	{
-		protected override object Load() => animations.CreateSkeleton( Path );
-	}
-
-	sealed class ClipAsset( Func<Skeleton, string, Clip> create ) : ResourceLoader<GameMount>
-	{
-		protected override object Load() => Skeleton.Load( Parent.Path + "/skeleton.skel" ) is { IsError: false } skeleton ? create( skeleton, Path ) : null;
-	}
-}
-
 // Legacy clips use the owning model's skeleton and the element-to-bone table in its animation group.
 sealed class LegacyAnimations
 {
@@ -97,11 +50,13 @@ sealed class LegacyAnimations
 				foreach ( var anim in data.Items( "m_animArray" ).Cast<KV>() )
 					clips.TryAdd( (string)anim["m_name"], (rig, name) => LegacyClip.Create( rig, name, key, data, anim ) );
 				var sequences = CompiledResource.ReadBlock( file, "ASEQ" );
-				var names = sequences?.Items( "m_localSequenceNameArray" );
+				var names = sequences.Items( "m_localSequenceNameArray" );
 				foreach ( var sequence in sequences.Items( "m_localS1SeqDescArray" ).Cast<KV>() )
 				{
 					var refs = (sequence.GetValueOrDefault( "m_fetch" ) as KV).Items( "m_localReferenceArray" );
-					if ( refs.Length == 1 && Convert.ToInt32( refs[0] ) is var index && (uint)index < names.Length && Find( (string)names[index] ) is { } create )
+					if ( refs.Length != 1 ) continue;
+					var index = Convert.ToInt32( refs[0] );
+					if ( (uint)index < names.Length && Find( (string)names[index] ) is { } create )
 						clips.TryAdd( (string)sequence["m_sName"], create );
 				}
 			}

@@ -124,17 +124,24 @@ sealed class LegacyAnimations
 		var builder = Skeleton.Builder;
 		var names = skeleton.Items( "m_boneName" );
 		var parents = skeleton.Items( "m_nParent" );
+		var flags = skeleton.Items( "m_nFlag" );
+		var parentBones = parents.Select( Convert.ToInt32 ).ToHashSet();
 		var positions = skeleton.Items( "m_bonePosParent" );
 		var rotations = skeleton.Items( "m_boneRotParent" );
 		var scales = skeleton.Items( "m_boneScaleParent" );
 		for ( int i = 0; i < names.Length; ++i )
 		{
+			int parent = Convert.ToInt32( parents[i] );
+			// Generated cloth leaves store model-space positions. The model's cloth drivers
+			// pose them. Publishing their positions as local animation tracks stretches the mesh.
+			const int proceduralCloth = 0x400000 | 0x8;
+			if ( parent < 0 && !parentBones.Contains( i ) && i < flags.Length
+				&& (Convert.ToInt32( flags[i] ) & proceduralCloth) == proceduralCloth ) continue;
 			var p = (object[])positions[i];
 			var r = (object[])rotations[i];
 			var transform = new Transform( new Vector3( Convert.ToSingle( p[0] ), Convert.ToSingle( p[1] ), Convert.ToSingle( p[2] ) ),
 				new Rotation( Convert.ToSingle( r[0] ), Convert.ToSingle( r[1] ), Convert.ToSingle( r[2] ), Convert.ToSingle( r[3] ) ),
 				i < scales.Length ? Convert.ToSingle( scales[i] ) : 1 );
-			int parent = Convert.ToInt32( parents[i] );
 			builder.AddBone( (string)names[i], transform, parent < 0 ? null : (string)names[parent] );
 		}
 		var channels = morphs.Except( names.OfType<string>(), StringComparer.OrdinalIgnoreCase ).Where( x => !string.IsNullOrWhiteSpace( x ) ).ToArray();

@@ -22,13 +22,10 @@ public abstract partial class GameMount
 			finally { loading = false; }
 		}
 
-		Clip ResolveClip( string source ) => Resolve( source, ".anim" ) is { } uri ? Clip.Load( uri ) : null;
-		Skeleton ResolveSkeleton( string source ) => Resolve( source, ".skel" ) is { } uri ? Skeleton.Load( uri ) : null;
+		Clip ResolveClip( string source ) =>
+			Host.FindDependency( System.IO.Path.ChangeExtension( source, ".anim" ), ResourceType.AnimationClip ) is { } uri ? Clip.Load( uri ) : null;
 
-		string Resolve( string source, string extension )
-		{
-			var path = System.IO.Path.ChangeExtension( source, extension );
-			return Host.GetByPath( $"mount://{Host.Ident}/{path}" )?.Path;
-		}
+		Skeleton ResolveSkeleton( string source ) =>
+			Host.FindDependency( System.IO.Path.ChangeExtension( source, ".skel" ), ResourceType.AnimationSkeleton ) is { } uri ? Skeleton.Load( uri ) : null;
 	}
 }

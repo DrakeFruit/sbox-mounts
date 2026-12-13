@@ -11,7 +11,8 @@ public abstract partial class GameMount
 {
 	/// <summary>Clip paths authored in a legacy model or one of its referenced animation groups.</summary>
 	public IEnumerable<string> GetAnimationClips( string modelPath ) =>
-		GetByPath( modelPath ) is ModelAsset model ? model.Animations.Names.Select( name => $"{model.Path}/{name}.anim" ) : [];
+		GetByPath( modelPath ) is ModelAsset { Animations: { } animations } model
+			? animations.Names.Select( name => $"{model.Path}/{name}.anim" ) : [];
 
 	sealed class ModelAsset( Content content, string file ) : ResourceLoader<GameMount>
 	{
@@ -23,37 +24,51 @@ public abstract partial class GameMount
 		LegacyAnimations animations;
 		public LegacyAnimations Animations
 		{
-			get { lock ( this ) return animations ??= new LegacyAnimations( RelativePath, content.ReadDependency ); }
+			get
+			{
+				lock ( this )
+				{
+					if ( content.IsDisposed ) return null;
+					return animations ??= new LegacyAnimations( RelativePath, content.ReadDependency );
+				}
+			}
+		}
+
+		protected override void Shutdown()
+		{
+			lock ( this ) animations = null;
 		}
 
 		protected override ResourceLoader ResolveChild( string name, out ResourceType type )
 		{
 			type = default;
-			bool skeleton = name.Equals( "skeleton.skel", StringComparison.OrdinalIgnoreCase );
-			if ( !skeleton && !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) ) return null;
-
-			var animations = Animations;
-			if ( skeleton && animations.HasSkeleton )
+			if ( name.Equals( "skeleton.skel", StringComparison.OrdinalIgnoreCase ) )
 			{
+				if ( Animations?.HasSkeleton != true ) return null;
 				type = ResourceType.AnimationSkeleton;
-				return new SkeletonAsset( animations );
+				return new SkeletonAsset();
 			}
-			if ( !skeleton && animations.Find( name[..^5] ) is { } clip )
-			{
-				type = ResourceType.AnimationClip;
-				return new ClipAsset( clip );
-			}
-			return null;
+
+			if ( !name.EndsWith( ".anim", StringComparison.OrdinalIgnoreCase ) ) return null;
+			var clip = name[..^5];
+			if ( Animations?.Find( clip ) is null ) return null;
+			type = ResourceType.AnimationClip;
+			return new ClipAsset( clip );
 		}
 	}
 
-	sealed class SkeletonAsset( LegacyAnimations animations ) : ResourceLoader<GameMount>
+	// Keep the decoded animation data on the parent so shutdown retires all its children together.
+	sealed class SkeletonAsset : ResourceLoader
 	{
-		protected override object Load() => animations.CreateSkeleton( Path );
+		protected override object Load() => ((ModelAsset)Parent).Animations?.CreateSkeleton( Path );
 	}
 
-	sealed class ClipAsset( Func<Skeleton, string, Clip> create ) : ResourceLoader<GameMount>
+	sealed class ClipAsset( string name ) : ResourceLoader
 	{
-		protected override object Load() => Skeleton.Load( Parent.Path + "/skeleton.skel" ) is { IsError: false } skeleton ? create( skeleton, Path ) : null;
+		protected override object Load()
+		{
+			if ( ((ModelAsset)Parent).Animations?.Find( name ) is not { } create ) return null;
+			return Skeleton.Load( Parent.Path + "/skeleton.skel" ) is { IsError: false } skeleton ? create( skeleton, Path ) : null;
+		}
 	}
 }

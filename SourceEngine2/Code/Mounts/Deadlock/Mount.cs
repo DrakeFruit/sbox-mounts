@@ -11,7 +11,7 @@ public sealed class Mount : GameMount
 
 	protected override string FindMaterialFallback( string modelPath, string path )
 		=> path == "models/props_gameplay/shop/maya/models/props_gameplay/shop/maya/models/props_gameplay/shop/maya/models/props_gameplay/shop/materials/shop_sign.vmat"
-			? FindDependency( "models/props_gameplay/shop/materials/shop_sign.vmat" ) : null;
+			? FindMaterial( "models/props_gameplay/shop/materials/shop_sign.vmat" ) : null;
 
 	protected override string ResolveShader( string shader ) => shader switch
 	{

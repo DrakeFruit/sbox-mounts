@@ -11,5 +11,5 @@ public sealed class Mount : GameMount
 
 	protected override string FindMaterialFallback( string modelPath, string path )
 		=> path == "models/personal/bens/vr_controller.vmat"
-			? FindDependency( "aperture/models/materials/vr_controller.vmat" ) : null;
+			? FindMaterial( "aperture/models/materials/vr_controller.vmat" ) : null;
 }

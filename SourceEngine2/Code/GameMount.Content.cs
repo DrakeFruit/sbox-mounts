@@ -9,11 +9,14 @@ namespace SourceEngine2;
 public abstract partial class GameMount
 {
 	// Loaders keep their own mount lifetime. Refreshing the game can never redirect a read to a new archive.
-	sealed class Content( BaseFileSystem files ) : IDisposable
+	sealed class Content( GameMount mount ) : IDisposable
 	{
-		readonly List<VpkArchive> archives = new();
+		readonly BaseFileSystem files = mount.files;
+		volatile List<VpkArchive> archives = new();
 		BaseFileSystem loose;
-		volatile bool disposed;
+		bool hasNativeAnimations, hasVnmAnimations;
+
+		public bool IsDisposed => archives is null;
 
 		public void Index( MountContext context, string path, string[] dependencies )
 		{
@@ -69,6 +72,15 @@ public abstract partial class GameMount
 					".vnmskel_c" => Path.ChangeExtension( path, ".skel" ),
 					_ => path[..^2]
 				};
+
+				// Only mixed formats can map different files to one .anim or .skel path.
+				if ( type is ResourceType.AnimationClip or ResourceType.AnimationSkeleton )
+				{
+					if ( extension is ".vnmclip_c" or ".vnmskel_c" ) hasVnmAnimations = true;
+					else hasNativeAnimations = true;
+					if ( hasVnmAnimations && hasNativeAnimations && mount.FindResource( name ) is not null ) continue;
+				}
+
 				ResourceLoader loader = type switch
 				{
 					ResourceType.Model => new ModelAsset( this, path ),
@@ -90,7 +102,8 @@ public abstract partial class GameMount
 
 		public byte[] Read( string file )
 		{
-			if ( disposed ) return null;
+			var sources = archives;
+			if ( sources is null ) return null;
 			if ( loose is not null )
 			{
 				if ( !loose.FileExists( file ) ) return null;
@@ -99,15 +112,17 @@ public abstract partial class GameMount
 				stream.ReadExactly( bytes );
 				return bytes;
 			}
-			foreach ( var archive in archives )
+			foreach ( var archive in sources )
 				if ( archive.Read( file ) is { } bytes ) return bytes;
 			return null;
 		}
 
 		public void Dispose()
 		{
-			disposed = true;
-			foreach ( var archive in archives ) archive.Dispose();
+			var sources = archives;
+			archives = null;
+			if ( sources is null ) return;
+			foreach ( var archive in sources ) archive.Dispose();
 		}
 	}
 }

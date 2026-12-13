@@ -13,23 +13,23 @@ public sealed class Mount : GameMount
 
 	protected override string FindMaterialFallback( string modelPath, string path )
 	{
-		string BesideModel() => FindDependency( "materials/" + modelPath[..(modelPath.LastIndexOf( '/' ) + 1)] + Path.GetFileName( path ) );
+		string BesideModel() => FindMaterial( "materials/" + modelPath[..(modelPath.LastIndexOf( '/' ) + 1)] + Path.GetFileName( path ) );
 		if ( !path.Contains( '/' ) )
 			return BesideModel();
 
 		const string cogliacci = "materials/models/items/ringmaster/cogliacci/";
 		if ( path.StartsWith( cogliacci + "wheel/", StringComparison.OrdinalIgnoreCase ) )
-			return FindDependency( cogliacci + "pve/" + path[cogliacci.Length..] );
+			return FindMaterial( cogliacci + "pve/" + path[cogliacci.Length..] );
 
 		if ( path.StartsWith( "models/heroes_staging/", StringComparison.OrdinalIgnoreCase ) )
-			return FindDependency( "models/heroes/" + path["models/heroes_staging/".Length..] );
+			return FindMaterial( "models/heroes/" + path["models/heroes_staging/".Length..] );
 
 		const string staging = "materials/models/heroes_staging/";
 		if ( !path.StartsWith( staging, StringComparison.OrdinalIgnoreCase ) ) return null;
 		var relative = path[staging.Length..];
-		var material = FindDependency( "materials/models/heroes/" + relative );
+		var material = FindMaterial( "materials/models/heroes/" + relative );
 		if ( material == null && relative.StartsWith( "items/", StringComparison.OrdinalIgnoreCase ) )
-			material = FindDependency( "materials/models/" + relative );
+			material = FindMaterial( "materials/models/" + relative );
 		return material ?? BesideModel();
 	}
 

@@ -51,7 +51,7 @@ public abstract partial class GameMount
 
 	sealed class SurfaceAsset( Content content, string file ) : ResourceLoader<GameMount>
 	{
-		Texture ResolveTexture( string path ) => Host.FindDependency( path ) is { } uri ? Texture.Load( uri, false ) : null;
+		Texture ResolveTexture( string path ) => Host.FindDependency( path, ResourceType.Texture ) is { } uri ? Texture.Load( uri, false ) : null;
 
 		protected override object Load()
 		{

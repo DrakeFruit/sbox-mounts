@@ -1,3 +1,4 @@
+using Sandbox.Mounting;
 using SourceEngine2;
 
 namespace Catlines;
@@ -11,5 +12,7 @@ public sealed class Mount : GameMount
 
 	protected override string ResolveShader( string shader ) => shader;
 
-	protected override string FindDependency( string path ) => base.FindDependency( path ) ?? path;
+	// CATLINES can reference common s&box materials and textures outside its assets folder.
+	protected override string MissingDependency( string path, ResourceType type ) =>
+		type is ResourceType.Material or ResourceType.Texture ? path : null;
 }

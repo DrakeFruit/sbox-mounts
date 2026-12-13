@@ -12,5 +12,5 @@ public sealed class Mount : VrMount
 
 	protected override string FindMaterialFallback( string modelPath, string path )
 		=> path == "materials/chell_hair.vmat"
-			? FindDependency( "materials/models/player/chell/chell_hair.vmat" ) : null;
+			? FindMaterial( "materials/models/player/chell/chell_hair.vmat" ) : null;
 }

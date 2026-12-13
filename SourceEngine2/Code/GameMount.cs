@@ -15,9 +15,21 @@ public abstract partial class GameMount : BaseGameMount
 	/// <summary>The Steam application that provides the content.</summary>
 	public abstract override long? SteamAppId { get; }
 
-	protected virtual string FindDependency( string path ) => GetByPath( $"mount://{Ident}/{path}" )?.Path;
+	ResourceLoader FindResource( string path ) => GetByPath( $"mount://{Ident}/{path}" );
 
-	string FindMaterial( string modelPath, string path ) => FindDependency( path ) ?? FindMaterialFallback( modelPath, path );
+	string FindDependency( string path, ResourceType type )
+	{
+		if ( string.IsNullOrEmpty( path ) ) return null;
+		var entry = FindResource( path.Replace( '\\', '/' ).TrimStart( '/' ) );
+		if ( entry is null ) return MissingDependency( path, type );
+		return entry.Type == type ? entry.Path : null;
+	}
+
+	protected virtual string MissingDependency( string path, ResourceType type ) => null;
+
+	protected string FindMaterial( string path ) => FindDependency( path, ResourceType.Material );
+
+	string FindMaterial( string modelPath, string path ) => FindMaterial( path ) ?? FindMaterialFallback( modelPath, path );
 
 	// Some shipped models reference materials that moved. Try game-specific aliases after the authored path.
 	protected virtual string FindMaterialFallback( string modelPath, string path ) => null;
@@ -33,7 +45,7 @@ public abstract partial class GameMount : BaseGameMount
 
 	protected override Task Mount( MountContext context )
 	{
-		content = new Content( files );
+		content = new Content( this );
 		content.Index( context, ContentPath, DependencyArchives );
 		IsMounted = true;
 		return Task.CompletedTask;

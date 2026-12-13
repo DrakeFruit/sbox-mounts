@@ -1,21 +1,16 @@
 using Sandbox;
-using System;
 
 namespace SourceEngine2;
 
 /// <summary>Older VR materials select their texture packing by binding different sampler names.</summary>
 public abstract class VrMount : GameMount
 {
-	protected override Material LoadMaterial( string path, byte[] bytes, Func<string, Texture> resolveTexture )
-	{
-		string authored = null;
-		var material = Material.FromVmat( path, bytes, shader =>
-		{
-			authored = shader is "vr_standard.vfx" or "vr_simple.vfx" or "vr_unlit.vfx" ? shader : null;
-			return authored is null ? ResolveShader( shader ) : "shaders/vr/surface.shader";
-		}, resolveTexture );
+	protected override string ResolveShader( string shader ) => shader is "vr_standard.vfx" or "vr_simple.vfx" or "vr_unlit.vfx"
+		? "shaders/vr/surface.shader" : base.ResolveShader( shader );
 
-		if ( material is null || authored is null ) return material;
+	protected override void ConfigureMaterial( Material material, string shader )
+	{
+		if ( material.ShaderName != "shaders/vr/surface.shader" ) return;
 
 		// Color carries opacity. Color1 carries reflectance. Color2 supplies RGB alone.
 		if ( material.GetTexture( "g_tColor" ) is null )
@@ -33,7 +28,6 @@ public abstract class VrMount : GameMount
 		}
 		material.SetFeature( "F_HAS_NORMAL", material.GetTexture( "g_tNormal" ) is null ? 0 : 1 );
 		material.SetFeature( "F_HAS_OCCLUSION", material.GetTexture( "g_tAmbientOcclusion" ) is null ? 0 : 1 );
-		if ( authored == "vr_unlit.vfx" ) material.SetFeature( "F_UNLIT", 1 );
-		return material;
+		if ( shader == "vr_unlit.vfx" ) material.SetFeature( "F_UNLIT", 1 );
 	}
 }

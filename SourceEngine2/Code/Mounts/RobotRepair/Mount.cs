@@ -10,7 +10,7 @@ public sealed class Mount : VrMount
 	protected override string ContentPath => "RobotRepair/vr/pak01_dir.vpk";
 	protected override string[] DependencyArchives => ["RobotRepair/portal2_imported/pak01_dir.vpk", "RobotRepair/core/pak01_dir.vpk"];
 
-	protected override string FindMaterialFallback( string modelPath, string path )
+	protected override string[] GetMaterialFallbacks( string modelPath, string path )
 		=> path == "materials/chell_hair.vmat"
-			? FindMaterial( "materials/models/player/chell/chell_hair.vmat" ) : null;
+			? ["materials/models/player/chell/chell_hair.vmat"] : [];
 }

@@ -9,7 +9,7 @@ public sealed class Mount : GameMount
 	public override long? SteamAppId => 546560;
 	protected override string ContentPath => "game/hlvr/pak01_dir.vpk";
 
-	protected override string FindMaterialFallback( string modelPath, string path )
+	protected override string[] GetMaterialFallbacks( string modelPath, string path )
 		=> path == "models/personal/bens/vr_controller.vmat"
-			? FindMaterial( "aperture/models/materials/vr_controller.vmat" ) : null;
+			? ["aperture/models/materials/vr_controller.vmat"] : [];
 }

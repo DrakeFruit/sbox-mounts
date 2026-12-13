@@ -11,26 +11,26 @@ public sealed class Mount : GameMount
 	public override long? SteamAppId => 570;
 	protected override string ContentPath => "game/dota/pak01_dir.vpk";
 
-	protected override string FindMaterialFallback( string modelPath, string path )
+	protected override string[] GetMaterialFallbacks( string modelPath, string path )
 	{
-		string BesideModel() => FindMaterial( "materials/" + modelPath[..(modelPath.LastIndexOf( '/' ) + 1)] + Path.GetFileName( path ) );
+		string BesideModel() => "materials/" + modelPath[..(modelPath.LastIndexOf( '/' ) + 1)] + Path.GetFileName( path );
 		if ( !path.Contains( '/' ) )
-			return BesideModel();
+			return [BesideModel()];
 
 		const string cogliacci = "materials/models/items/ringmaster/cogliacci/";
 		if ( path.StartsWith( cogliacci + "wheel/", StringComparison.OrdinalIgnoreCase ) )
-			return FindMaterial( cogliacci + "pve/" + path[cogliacci.Length..] );
+			return [cogliacci + "pve/" + path[cogliacci.Length..]];
 
 		if ( path.StartsWith( "models/heroes_staging/", StringComparison.OrdinalIgnoreCase ) )
-			return FindMaterial( "models/heroes/" + path["models/heroes_staging/".Length..] );
+			return ["models/heroes/" + path["models/heroes_staging/".Length..]];
 
 		const string staging = "materials/models/heroes_staging/";
-		if ( !path.StartsWith( staging, StringComparison.OrdinalIgnoreCase ) ) return null;
+		if ( !path.StartsWith( staging, StringComparison.OrdinalIgnoreCase ) ) return [];
 		var relative = path[staging.Length..];
-		var material = FindMaterial( "materials/models/heroes/" + relative );
-		if ( material == null && relative.StartsWith( "items/", StringComparison.OrdinalIgnoreCase ) )
-			material = FindMaterial( "materials/models/" + relative );
-		return material ?? BesideModel();
+		var hero = "materials/models/heroes/" + relative;
+		return relative.StartsWith( "items/", StringComparison.OrdinalIgnoreCase )
+			? [hero, "materials/models/" + relative, BesideModel()]
+			: [hero, BesideModel()];
 	}
 
 	protected override string ResolveShader( string shader ) => shader switch

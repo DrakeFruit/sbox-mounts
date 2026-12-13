@@ -1,6 +1,5 @@
 using Sandbox;
 using SourceEngine2;
-using System;
 
 namespace CounterStrike2;
 
@@ -11,13 +10,12 @@ public sealed class Mount : GameMount
 	public override long? SteamAppId => 730;
 	protected override string ContentPath => "game/csgo/pak01_dir.vpk";
 
-	protected override Material LoadMaterial( string path, byte[] bytes, Func<string, Texture> resolveTexture )
+	protected override void ConfigureMaterial( Material material, string shader )
 	{
-		var material = base.LoadMaterial( path, bytes, resolveTexture );
-		if ( material?.ShaderName != "shaders/cs2/vertexlit_generic.shader" ) return material;
+		if ( shader != "csgo_vertexlitgeneric.vfx" ) return;
 
 		var mode = material.GetFeature( "F_DETAIL_TEXTURE" );
-		if ( mode == 0 ) return material;
+		if ( mode == 0 ) return;
 
 		// Mode 4 combines overlay color (2) and detail normals (3).
 		if ( mode is 1 or 2 or 4 && material.GetTexture( "g_tDetail" ) is null )
@@ -25,7 +23,6 @@ public sealed class Mount : GameMount
 		if ( mode is 3 or 4 && material.GetTexture( "g_tNormalDetail" ) is null )
 			mode = mode == 4 ? 2 : 0;
 		material.SetFeature( "F_DETAIL_TEXTURE", mode );
-		return material;
 	}
 
 	protected override string ResolveShader( string shader ) => shader switch

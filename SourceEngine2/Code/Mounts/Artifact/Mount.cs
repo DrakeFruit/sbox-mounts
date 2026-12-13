@@ -2,7 +2,7 @@ using SourceEngine2;
 
 namespace Artifact;
 
-public sealed class Mount : GameMount
+sealed class Mount : GameMount
 {
 	public override string Ident => "artifact";
 	public override string Title => "Artifact Classic";

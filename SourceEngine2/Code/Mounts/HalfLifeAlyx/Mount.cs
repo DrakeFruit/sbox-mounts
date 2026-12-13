@@ -2,7 +2,7 @@ using SourceEngine2;
 
 namespace HalfLifeAlyx;
 
-public sealed class Mount : GameMount
+sealed class Mount : GameMount
 {
 	public override string Ident => "hlalyx";
 	public override string Title => "Half-Life: Alyx";

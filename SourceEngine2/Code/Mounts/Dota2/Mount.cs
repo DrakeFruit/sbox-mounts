@@ -4,7 +4,7 @@ using System.IO;
 
 namespace Dota2;
 
-public sealed class Mount : GameMount
+sealed class Mount : GameMount
 {
 	public override string Ident => "dota2";
 	public override string Title => "Dota 2";

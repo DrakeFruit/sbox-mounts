@@ -3,7 +3,7 @@ using SourceEngine2;
 
 namespace CounterStrike2;
 
-public sealed class Mount : GameMount
+sealed class Mount : GameMount
 {
 	public override string Ident => "cs2";
 	public override string Title => "Counter-Strike 2";

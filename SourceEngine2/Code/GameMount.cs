@@ -3,7 +3,7 @@ using System;
 
 namespace SourceEngine2;
 
-public abstract class GameMount : Source2Mount
+abstract class GameMount : Source2Mount
 {
 	/// <summary>Resolve shared Valve shaders and preserve native shader paths.</summary>
 	protected override string ResolveShader( string shader ) => shader switch

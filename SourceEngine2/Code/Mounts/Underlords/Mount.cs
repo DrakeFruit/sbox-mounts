@@ -3,7 +3,7 @@ using SourceEngine2;
 
 namespace Underlords;
 
-public sealed class Mount : GameMount
+sealed class Mount : GameMount
 {
 	public override string Ident => "underlords";
 	public override string Title => "Dota Underlords";

@@ -2,7 +2,7 @@ using Sandbox.Mounting;
 
 namespace Catlines;
 
-public sealed class Mount : Source2Mount
+sealed class Mount : Source2Mount
 {
 	public override string Ident => "catlines";
 	public override string Title => "CATLINES";

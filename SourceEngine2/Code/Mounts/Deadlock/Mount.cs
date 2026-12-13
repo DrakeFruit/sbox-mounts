@@ -2,7 +2,7 @@ using SourceEngine2;
 
 namespace Deadlock;
 
-public sealed class Mount : GameMount
+sealed class Mount : GameMount
 {
 	public override string Ident => "deadlock";
 	public override string Title => "Deadlock";

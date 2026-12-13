@@ -3,7 +3,7 @@ using Sandbox;
 namespace SourceEngine2;
 
 /// <summary>Older VR materials select their texture packing by binding different sampler names.</summary>
-public abstract class VrMount : GameMount
+abstract class VrMount : GameMount
 {
 	protected override string ResolveShader( string shader ) => shader is "vr_standard.vfx" or "vr_simple.vfx" or "vr_unlit.vfx"
 		? "shaders/vr/surface.shader" : base.ResolveShader( shader );

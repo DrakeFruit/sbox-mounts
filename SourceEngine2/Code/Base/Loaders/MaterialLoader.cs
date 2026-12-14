@@ -7,6 +7,12 @@ sealed class MaterialLoader( Content content, string file ) : ResourceLoader<Gam
 {
 	Texture ITextureSource.ResolveTexture( string path ) => content.FindDependency( path, ResourceType.Texture ) is { } uri ? Texture.Load( uri, false ) : null;
 
+	protected override ResourceLoader ResolveChild( string name, out ResourceType type )
+	{
+		type = ResourceType.GameResource;
+		return name == "projected.decal" ? new ProjectedDecalLoader() : null;
+	}
+
 	protected override object Load()
 	{
 		if ( content.Read( file ) is not { } bytes ) return null;
@@ -21,5 +27,21 @@ sealed class MaterialLoader( Content content, string file ) : ResourceLoader<Gam
 
 		Host.ConfigureMaterial( material, data.Shader );
 		return material;
+	}
+}
+
+file sealed class ProjectedDecalLoader : ResourceLoader
+{
+	protected override object Load()
+	{
+		if ( Material.Load( Parent.Path ) is not { IsError: false } material ) return null;
+		if ( material.GetTexture( "g_tColor" ) is not { } color ) return null;
+		return new DecalDefinition
+		{
+			ColorTexture = color,
+			NormalTexture = material.GetTexture( "g_tNormal" ),
+			Width = 1,
+			Height = 1
+		};
 	}
 }

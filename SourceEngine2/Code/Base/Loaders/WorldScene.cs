@@ -160,7 +160,7 @@ sealed partial class WorldScene : SceneLoader<GameMount>
 		}
 
 		var file = name + "_c";
-		var kind = Content.ResourceKind( System.IO.Path.GetExtension( file.AsSpan() ).TrimStart( '.' ) );
+		var kind = parent.ResourceKind( System.IO.Path.GetExtension( file.AsSpan() ).TrimStart( '.' ) );
 		if ( kind is not (ResourceType.Model or ResourceType.Material or ResourceType.Texture or ResourceType.Sound) ) return null;
 		if ( !Open() || !local.Contains( file ) ) return null;
 		type = kind.Value;

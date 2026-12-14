@@ -98,6 +98,7 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 
 	bool IVpkFilter.IncludeFolder( string extension, string folder )
 	{
+		if ( extension == "vsnap_c" ) return mount.SupportsParticles;
 		if ( extension == "vsurf_c" ) return true;
 		if ( extension == "vsndevts_c" ) return folder == "soundevents" || folder.StartsWith( "soundevents/", StringComparison.Ordinal );
 		if ( extension == "vpk" ) return folder == "maps";
@@ -107,8 +108,9 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 			&& !folder.StartsWith( "panorama/", StringComparison.OrdinalIgnoreCase );
 	}
 
-	public static ResourceType? ResourceKind( ReadOnlySpan<char> extension ) => extension switch
+	public ResourceType? ResourceKind( ReadOnlySpan<char> extension ) => extension switch
 	{
+		"vpcf_c" when mount.SupportsParticles => ResourceType.PrefabFile,
 		"vtex_c" => ResourceType.Texture,
 		"vmat_c" => ResourceType.Material,
 		"vmdl_c" => ResourceType.Model,
@@ -163,6 +165,7 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 
 	public ResourceLoader CreateLoader( ResourceType type, string path ) => type switch
 	{
+		ResourceType.PrefabFile => new ParticleLoader( this, path ),
 		ResourceType.Model => new ModelLoader( this, path ),
 		ResourceType.Sound => new SoundLoader( this, path ),
 		ResourceType.AnimationClip or ResourceType.AnimationSkeleton => new AnimationLoader( this, path ),
@@ -175,12 +178,13 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 	{
 		if ( string.IsNullOrEmpty( path ) ) return null;
 		path = path.Replace( '\\', '/' ).TrimStart( '/' );
+		var name = type == ResourceType.PrefabFile ? path + ".prefab" : path;
 		// Resolving entity fields must not register every referenced file as a child.
 		// The first actual load will ask the scene for its loader.
 		if ( scope is not null )
-			return Contains( path + "_c" ) ? $"{scope}/{path}" : parent.FindDependency( path, type );
+			return Contains( path + "_c" ) ? $"{scope}/{name}" : parent.FindDependency( path, type );
 
-		var entry = mount.FindResource( path );
+		var entry = mount.FindResource( name );
 		if ( entry is not null ) return entry.Type == type ? entry.Path : null;
 		return loose is not null && type is ResourceType.Material or ResourceType.Texture ? path : null;
 	}

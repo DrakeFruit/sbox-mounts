@@ -7,6 +7,7 @@ sealed partial class GameMount : Base.GameMount
 	public override long? SteamAppId => 730;
 	protected override string ContentPath => "game/csgo/pak01_dir.vpk";
 
+	internal override bool SupportsParticles => true;
 	internal override bool IncludeMap( string name ) => !name.EndsWith( "_vanity" ) && !name.StartsWith( "workshop_preview_" )
 		&& name is not ("graphics_settings" or "lobby_mapveto");
 

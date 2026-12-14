@@ -17,6 +17,7 @@ abstract partial class GameMount
 
 	internal virtual void CreateMapEntities( GameObject world, IReadOnlyList<MapLoader.ObjectEntry> entities, List<MapLoader.ObjectEntry> starts )
 	{
+		Dictionary<string, Transform> targets = null;
 		bool hasSun = false, hasGradient = false;
 		SkyBox2D sky = null;
 		MapLoader.ObjectEntry? cubemapFog = null, camera = null;
@@ -29,6 +30,14 @@ abstract partial class GameMount
 
 			switch ( type )
 			{
+				case "env_particle_glow" or "info_particle_system" when SupportsParticles:
+					if ( !entity.GetValue<bool>( "start_active" ) || entity.GetString( "effect_name" ) is not { } path ) break;
+					if ( PrefabFile.Load( path ) is not { IsError: false } effect ) break;
+					var instance = GameObject.Clone( effect, world.WorldTransform.ToWorld( entity.Transform ), world,
+						name: string.IsNullOrEmpty( entity.TargetName ) ? null : entity.TargetName );
+					if ( type == "env_particle_glow" ) ConfigureGlow( instance, entity );
+					BindTargets( instance, entity );
+					break;
 				case "info_player_start":
 					starts.Add( entity );
 					break;
@@ -135,6 +144,31 @@ abstract partial class GameMount
 			skyCameras[world.Scene.Id] = (anchor.Position, anchor.GetValue( "scale", 16f ), sky?.SkyMaterial?.ResourcePath);
 		if ( cubemapFog is { } fog ) CreateCubemapFog( world, fog, entities, sky, skyboxMaterial, hasGradient );
 		if ( !hasSun ) world.AddComponent<AmbientLight>().Color = Color.White;
+
+		void BindTargets( GameObject instance, MapLoader.ObjectEntry owner )
+		{
+			foreach ( var point in instance.GetAllObjects( false ) )
+			{
+				if ( !point.Name.StartsWith( "cpoint", StringComparison.Ordinal ) || owner.GetString( point.Name ) is not { Length: > 0 } target ) continue;
+				if ( targets is null )
+				{
+					targets = new( StringComparer.OrdinalIgnoreCase );
+					foreach ( var entry in entities )
+						if ( !string.IsNullOrEmpty( entry.TargetName ) ) targets.TryAdd( entry.TargetName, entry.Transform );
+				}
+				if ( targets.TryGetValue( target, out var transform ) ) point.WorldTransform = world.WorldTransform.ToWorld( transform );
+			}
+		}
+	}
+
+	static void ConfigureGlow( GameObject instance, MapLoader.ObjectEntry entity )
+	{
+		if ( instance.GetComponent<ParticleEffect>( true ) is not { } effect ) return;
+		effect.Gradient = entity.GetValue( "colortint", Color.White );
+		effect.Tint = effect.Tint.WithAlpha( entity.GetValue( "alphascale", 1f ) );
+		effect.Brightness = 1 + entity.GetValue<float>( "selfillumscale" );
+		foreach ( var sprite in instance.GetComponents<ParticleSpriteRenderer>( true ) )
+			sprite.Scale = entity.GetValue( "scale", 1f );
 	}
 
 	string CreateSkybox( GameObject world, MapLoader.ObjectEntry reference )

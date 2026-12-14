@@ -14,14 +14,26 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 	BaseFileSystem loose;
 	bool hasNativeAnimations, hasVnmAnimations;
 
+	SurfaceLibrary surfaces;
+	readonly Dictionary<uint, string> nativeSurfaces = new();
+
 	public Surface ResolveSurface( uint hash )
 	{
+		if ( parent is not null ) return parent.ResolveSurface( hash );
+		if ( nativeSurfaces.TryGetValue( hash, out var path ) ) return GameResource.Load<Surface>( path );
+		if ( surfaces?.Resolve( hash ) is { } mounted ) return mounted;
 		foreach ( var surface in ResourceLibrary.GetAll<Surface>() )
 			if ( surface.NameHash == hash ) return surface;
 
-		return null;
+		return SurfaceMaterial.FindFallback( hash );
 	}
 
+	public IEnumerable<byte[]> ReadLibraries( string file )
+	{
+		if ( archives is not { } sources ) yield break;
+		foreach ( var archive in sources )
+			if ( archive.Read( file ) is { } bytes ) yield return bytes;
+	}
 
 	public bool IsDisposed => archives is null;
 
@@ -86,6 +98,8 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 
 	bool IVpkFilter.IncludeFolder( string extension, string folder )
 	{
+		if ( extension == "vsurf_c" ) return true;
+		if ( extension == "vsndevts_c" ) return folder == "soundevents" || folder.StartsWith( "soundevents/", StringComparison.Ordinal );
 		if ( extension == "vpk" ) return folder == "maps";
 		// Keep private model and map dependencies available without registering them as standalone resources.
 		if ( extension is "vmesh_c" or "vphys_c" or "vmorf_c" or "vagrp_c" or "vanim_c" or "vpost_c" ) return true;
@@ -110,6 +124,18 @@ sealed class Content( GameMount mount, string scope = null, Content parent = nul
 		{
 			var extension = Path.GetExtension( path.AsSpan() );
 			if ( extension is ".vpk" && loose is null && archives.Count == 1 ) RegisterMap( context, path, true );
+			if ( extension is ".vsurf_c" && surfaces is null )
+			{
+				surfaces = new SurfaceLibrary( this, path, mount );
+				context.Add( ResourceType.Binary, path[..^2], surfaces );
+			}
+			if ( loose is not null && extension is ".surface_c" or ".sound_c" )
+			{
+				var loader = new NativeResourceLoader( this, path );
+				context.Add( ResourceType.GameResource, path[..^2], loader );
+				if ( extension is ".surface_c" )
+					nativeSurfaces.TryAdd( new StringToken( Path.GetFileNameWithoutExtension( path ) ).Value, $"mount://{mount.Ident}/{path[..^2]}" );
+			}
 			if ( extension.IsEmpty || ResourceKind( extension[1..] ) is not { } type ) continue;
 			if ( loose is not null && path.StartsWith( "panorama/", StringComparison.OrdinalIgnoreCase ) ) continue;
 			// VMix graphs have the same extension as sounds, but no audio stream.

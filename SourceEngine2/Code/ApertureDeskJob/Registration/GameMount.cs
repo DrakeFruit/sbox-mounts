@@ -9,4 +9,13 @@ sealed class GameMount : Base.GameMount
 
 	internal override string ResolveShader( string shader ) => shader == "steampal_2way_blend_mask.vfx"
 		? "shaders/deskjob/blend_mask.shader" : base.ResolveShader( shader );
+
+	internal override string[] SurfaceSoundBanks =>
+		["soundevents_physics_surfaces",
+		 "soundevents_physics_breakables",
+		 "soundevents_physics_breakables_game",
+		 "soundevents_physics_bullet_impacts_game",
+		 "soundevents_physics_bullet_impacts_generic",
+		 "soundevents_physics_props_game",
+		 "soundevents_physics_props_generic"];
 }

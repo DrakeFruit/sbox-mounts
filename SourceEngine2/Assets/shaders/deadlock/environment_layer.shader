@@ -1,8 +1,17 @@
 import sbox.surface.v1;
 
-[VertexLayout( VertexLayout.Common ), ShaderFlag( "NeedsLightProbe" )]
+public struct LightmapUvs
+{
+	public float2 LightmapUv : TEXCOORD3;
+}
+
+#include "lightmap.slangh"
+
+[VertexLayout( VertexLayout.Common ), ShaderFlag( "NeedsLightProbe" ), ShaderFlag( "SupportsLightmapping" )]
 public struct EnvironmentLayer : ISurface
 {
+	typealias Varyings = LightmapUvs;
+
 	[Srgb] Texture2D Color1;
 	Texture2D Packed1;
 	Texture2D NormalRoughness1;
@@ -12,7 +21,13 @@ public struct EnvironmentLayer : ISurface
 	[ParameterKey( "g_fLayerSelfIllumScale1" )] float LayerSelfIllumScale1 = 1;
 	[Color] float3 LayerSelfIllumTint1 = 1;
 
-	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
+	{
+		Evaluate( i, o );
+		return ShadeWorld( i, lighting, o );
+	}
+
+	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
 		float4 color = i.Sample( Color1, i.Uv );
 		float3 normalRoughness = i.Sample( NormalRoughness1, i.Uv ).rgb;

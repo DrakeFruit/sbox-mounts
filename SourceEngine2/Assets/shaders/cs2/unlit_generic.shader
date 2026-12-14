@@ -1,27 +1,42 @@
 import sbox.surface.v1;
 #include "texture_coordinates.slangh"
+#include "surface_layers.slangh"
 
 public struct UnlitPaint
 {
+	public float2 Primary;
+	public float2 Secondary;
 	public float4 Color : COLOR0;
+	public float HasColor : HAS_COLOR0;
 }
 
-[VertexLayout( VertexLayout.Common ), Stream( Stream.Color )]
+[VertexLayout( VertexLayout.Common ), Stream( Stream.Color ), ShaderFlagOf( "NoZPrepass", "DisableZPrepass" )]
 public struct UnlitGeneric : ISurface
 {
 	typealias Varyings = UnlitPaint;
 
 	[Feature, Range( 0, 6 ), BlendMap( BlendMode.Opaque, BlendMode.Alpha, BlendMode.Opaque, BlendMode.Mod2x, BlendMode.Additive, BlendMode.Multiply, BlendMode.ModulateAdd ), AlphaTestMap( false, false, true )] int BlendMode;
 	[Feature, Blend( BlendMode.Alpha )] bool Translucent;
+	[Feature] bool DisableZPrepass;
 	[Feature, ParameterKey( "Twotexture" )] bool TwoTexture;
 	[Feature] bool VertexColor;
-	[Srgb, Opacity] Texture2D Color;
+	[Srgb, Opacity, ParameterKey( "Color" )] Texture2D BaseColor;
 	[Srgb] Texture2D Color2;
+	[Sampler( Filter.Anisotropic, Address.Clamp, 8 )] SamplerState ClampSampler;
+	int TextureAddressModeU;
+	int TextureAddressModeV;
 	[Color] float3 ColorTint = 1;
 	float ModelTintAmount = 1;
 	float FadeExponent = 1;
 	float AlphaTestReference = 0.5;
 	float OpacityScale = 1;
+	[Feature] bool TextureAnimation;
+	[Feature, Range( 0, 2 )] int TextureAnimationMode;
+	float2 AnimationGrid = 1;
+	int NumAnimationCells = 1;
+	float AnimationFrame;
+	float AnimationTimeOffset;
+	float AnimationTimePerFrame = 0.1;
 	float2 TexCoordScale = 1;
 	float2 TexCoordCenter = 0.5;
 	float TexCoordRotation;
@@ -35,18 +50,28 @@ public struct UnlitGeneric : ISurface
 
 	public void Vertex( inout WorldVertexInput v, inout Varyings paint )
 	{
-		if ( !any( paint.Color ) ) paint.Color = 1;
+		if ( paint.HasColor == 0 ) paint.Color = 1;
+		float2 uv = RotateTextureUv( v.Uv * TexCoordScale - TexCoordCenter, TexCoordRotation ) + TexCoordCenter + TexCoordOffset;
+		if ( TextureAnimation )
+			uv = AnimatedTextureUv( uv, AnimationGrid, NumAnimationCells, TextureAnimationMode, AnimationFrame, v.Time + AnimationTimeOffset, AnimationTimePerFrame );
+
+		paint.Primary = uv + TexCoordScrollSpeed * v.Time;
+		if ( TwoTexture ) paint.Secondary = SecondaryTextureUv( v.Uv, Tex2CoordScale, Tex2CoordCenter, Tex2CoordOffset, Tex2CoordRotation );
 	}
 
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
-		float s, c;
-		sincos( radians( TexCoordRotation ), s, c );
-		float2 uv = i.Uv * TexCoordScale - TexCoordCenter;
-		uv = float2( c * uv.x - s * uv.y, s * uv.x + c * uv.y ) + TexCoordCenter + TexCoordOffset + TexCoordScrollSpeed * i.Time;
-		float4 color = i.Sample( Color, uv );
+		if ( TextureAddressModeU == 2 && TextureAddressModeV == 2 )
+			EvaluateUnlit( i, o, ClampSampler );
+		else
+			EvaluateUnlit( i, o, g_MaterialFiltering );
+	}
+
+	void EvaluateUnlit( SurfaceInput<Varyings> i, inout SurfaceOutput o, SamplerState filtering )
+	{
+		float4 color = i.SampleGrad( BaseColor, i.Varyings.Primary, i.VaryingsDdx.Primary, i.VaryingsDdy.Primary, filtering );
 		if ( TwoTexture )
-			color *= i.Sample( Color2, SecondaryTextureUv( i.Uv, Tex2CoordScale, Tex2CoordCenter, Tex2CoordOffset, Tex2CoordRotation ) );
+			color *= i.SampleGrad( Color2, i.Varyings.Secondary, i.VaryingsDdx.Secondary, i.VaryingsDdy.Secondary, filtering );
 
 		float4 paint = VertexColor ? i.Varyings.Color : 1.0;
 		float3 tint = lerp( 1.0, i.VertexTint.rgb, ModelTintAmount ) * SrgbGammaToLinear( ColorTint );

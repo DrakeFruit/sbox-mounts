@@ -30,6 +30,11 @@ public struct GlobalLit : ISurface
 	[Feature, ParameterKey( "Specular" )] bool HasSpecular;
 	[Feature, Range( 0, 2 ), ParameterKey( "TintMask" )] int TintMode;
 	[Feature, ParameterKey( "AOMap" )] bool UseAO;
+	[Feature] bool HeightGradient;
+	[Attribute( "AOGradientBottomColor" )] float3 GradientBottomColor = 1;
+	float3 GradientTopColor = 1;
+	float GradientColorMultiplier = 1;
+	[ParameterKey( "flGradientRange" )] float GradientRange = 200;
 	[Feature, Range( 0, 2 )] int ScrollUv;
 	[Feature] bool ModulateSpecularByAlpha;
 	[Feature, ParameterKey( "AlphaAnglePower" )] bool HasAlphaAnglePower;
@@ -63,19 +68,19 @@ public struct GlobalLit : ISurface
 		float2 uv = i.Uv * TexCoordScale + TexCoordOffset;
 		i.UvDdx *= TexCoordScale;
 		i.UvDdy *= TexCoordScale;
-		float2 colorUv = uv;
-		float scrollOpacity = 1;
-		if ( ScrollUv != 0 )
-		{
-			float4 scroll = i.Sample( ScrollSpeed, uv );
-			colorUv += scroll.g * ScrollUvDirection * ( i.Time * ScrollUvSpeed );
-			if ( ScrollUv == 2 ) uv = colorUv;
-			if ( Translucent ) scrollOpacity = ScrollUv == 2 ? i.Sample( ScrollSpeed, uv ).a : scroll.a;
-		}
+		float2 scroll = ScrollUvDirection * ( i.Time * ScrollUvSpeed );
+		if ( ScrollUv == 2 ) uv += scroll;
+		float2 colorUv = ScrollUv == 1 ? uv + i.Sample( ScrollSpeed, uv ).g * scroll : uv;
 		float4 color = SolidColor ? float4( 1, 1, 1, 1 ) : Mod2x ? i.Sample( ColorLinear, colorUv ) : i.Sample( Color, colorUv );
 		float3 tint = ColorTint * i.VertexTint.rgb * i.Varyings.Tint;
 		if ( TintMode != 0 ) tint = lerp( ColorTint2, tint, i.Sample( TintMask, uv ).g );
 		o.Albedo = color.rgb * tint;
+		if ( HeightGradient )
+		{
+			float height = GradientRange != 0 ? saturate( i.Position.z / GradientRange ) : 1;
+			float3 gradient = lerp( GradientBottomColor * GradientColorMultiplier, GradientTopColor, height );
+			o.Albedo = saturate( o.Albedo * gradient );
+		}
 		if ( NormalMap )
 		{
 			float3 normal = ComputeNormalFromRGTexture( i.Sample( Normal, uv ).ag );
@@ -90,7 +95,8 @@ public struct GlobalLit : ISurface
 			o.Emission = mask.g * o.Albedo;
 		}
 		if ( UseAO ) o.AmbientOcclusion = i.Sample( AOMap, uv ).r;
-		float alpha = Translucent && ScrollUv != 0 ? scrollOpacity : color.a;
+		// Masked scrolling moves the color behind a stationary alpha mask.
+		float alpha = Translucent && ScrollUv == 1 && !SolidColor ? i.Sample( Color, uv ).a : color.a;
 		o.Opacity = ( Translucent || AlphaTest ? alpha : 1.0 ) * OpacityScale * i.VertexTint.a;
 		if ( HasAlphaAnglePower && AlphaAnglePower > 0 )
 			o.Opacity *= pow( saturate( abs( dot( i.CameraDirection, o.Normal ) ) ), AlphaAnglePower );

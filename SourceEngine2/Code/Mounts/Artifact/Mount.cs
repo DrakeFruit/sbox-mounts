@@ -8,4 +8,6 @@ sealed class Mount : GameMount
 	public override string Title => "Artifact Classic";
 	public override long? SteamAppId => 583950;
 	protected override string ContentPath => "game/dcg/pak01_dir.vpk";
+
+	protected override bool IncludeMap( string name ) => name == "dcg_world";
 }

@@ -14,6 +14,7 @@ public struct Multiblend : ISurface
 {
 	typealias Varyings = TerrainPaint;
 	[Feature] bool WorldspaceUvs;
+	[Feature] bool TwoLayerBlend;
 	[Feature] bool NormalMap;
 	[Feature, ParameterKey( "Specular" )] bool HasSpecular;
 	[Feature, ParameterKey( "TintMask" )] bool HasTintMask;
@@ -155,40 +156,60 @@ public struct Multiblend : ISurface
 		return float2( cs, sn ) * scale;
 	}
 
+	struct Layer
+	{
+		float4 color;
+		float2 normal;
+		float2 specular;
+	}
+
+	Layer ReadLayer( SurfaceInput<Varyings> i, int channel, float2 axis, LayerOffsets offset,
+		MaterialTexture2D color, MaterialTexture2D normal, MaterialTexture2D specular, float3 tint, float3 tintB )
+	{
+		Layer layer;
+		layer.color = SampleLayer( i, color, axis, offset );
+		if ( HasTintMask ) tint = lerp( tintB, tint, SampleLayer( i, TintMasks, axis, offset )[channel] );
+		layer.color.rgb *= tint;
+		layer.normal = NormalMap ? SampleLayer( i, normal, axis, offset ).ag : 0;
+		layer.specular = HasSpecular ? SampleLayer( i, specular, axis, offset ).rg : 0;
+		return layer;
+	}
+
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
 		float2 axis0 = LayerAxis( TexCoordScale0, TexCoordRotate0 );
 		LayerOffsets offset0 = ProjectLayer( i, axis0, TexCoordOffset0 + i.Time * TexCoordScroll0, 0, Parallax0 ? ParallaxStrength0 : 0 );
-		float4 color0 = SampleLayer( i, Color0, axis0, offset0 );
+		Layer layer0 = ReadLayer( i, 0, axis0, offset0, Color0, Normal0, Specular0, ColorTint0, ColorTintB0 );
 		float2 axis1 = LayerAxis( TexCoordScale1, TexCoordRotate1 );
 		LayerOffsets offset1 = ProjectLayer( i, axis1, TexCoordOffset1 + i.Time * TexCoordScroll1, 1, Parallax1 ? ParallaxStrength1 : 0 );
-		float4 color1 = SampleLayer( i, Color1, axis1, offset1 );
-		float2 axis2 = LayerAxis( TexCoordScale2, TexCoordRotate2 );
-		LayerOffsets offset2 = ProjectLayer( i, axis2, TexCoordOffset2 + i.Time * TexCoordScroll2, 2, Parallax2 ? ParallaxStrength2 : 0 );
-		float4 color2 = SampleLayer( i, Color2, axis2, offset2 );
-		float2 axis3 = LayerAxis( TexCoordScale3, TexCoordRotate3 );
-		LayerOffsets offset3 = ProjectLayer( i, axis3, TexCoordOffset3 + i.Time * TexCoordScroll3, 3, Parallax3 ? ParallaxStrength3 : 0 );
-		float4 color3 = SampleLayer( i, Color3, axis3, offset3 );
+		Layer layer1 = ReadLayer( i, 1, axis1, offset1, Color1, Normal1, Specular1, ColorTint1, ColorTintB1 );
+		Layer layer2 = (Layer)0, layer3 = (Layer)0;
+		if ( !TwoLayerBlend )
+		{
+			float2 axis2 = LayerAxis( TexCoordScale2, TexCoordRotate2 );
+			LayerOffsets offset2 = ProjectLayer( i, axis2, TexCoordOffset2 + i.Time * TexCoordScroll2, 2, Parallax2 ? ParallaxStrength2 : 0 );
+			layer2 = ReadLayer( i, 2, axis2, offset2, Color2, Normal2, Specular2, ColorTint2, ColorTintB2 );
+			float2 axis3 = LayerAxis( TexCoordScale3, TexCoordRotate3 );
+			LayerOffsets offset3 = ProjectLayer( i, axis3, TexCoordOffset3 + i.Time * TexCoordScroll3, 3, Parallax3 ? ParallaxStrength3 : 0 );
+			layer3 = ReadLayer( i, 3, axis3, offset3, Color3, Normal3, Specular3, ColorTint3, ColorTintB3 );
+		}
 
-		float3 heights = float3( color1.a, color2.a, color3.a );
+		float3 heights = float3( layer1.color.a, layer2.color.a, layer3.color.a );
 		float3 weights = smoothstep( saturate( heights - i.Varyings.Softness ), saturate( heights + i.Varyings.Softness ), i.Varyings.Weights );
+		if ( TwoLayerBlend ) weights.yz = 0;
 		weights.y = min( weights.y, 1 - weights.x );
 		weights.z = min( weights.z, 1 - weights.x - weights.y );
 		float4 w = float4( 1 - dot( weights, float3( 1 ) ), weights );
-		float3 tint0 = HasTintMask ? lerp( ColorTintB0, ColorTint0, SampleLayer( i, TintMasks, axis0, offset0 ).r ) : ColorTint0;
-		float3 tint1 = HasTintMask ? lerp( ColorTintB1, ColorTint1, SampleLayer( i, TintMasks, axis1, offset1 ).g ) : ColorTint1;
-		float3 tint2 = HasTintMask ? lerp( ColorTintB2, ColorTint2, SampleLayer( i, TintMasks, axis2, offset2 ).b ) : ColorTint2;
-		float3 tint3 = HasTintMask ? lerp( ColorTintB3, ColorTint3, SampleLayer( i, TintMasks, axis3, offset3 ).a ) : ColorTint3;
-		o.Albedo = ( color0.rgb * tint0 * w.x + color1.rgb * tint1 * w.y + color2.rgb * tint2 * w.z + color3.rgb * tint3 * w.w ) * i.Varyings.Tint * i.VertexTint.rgb;
+		o.Albedo = ( layer0.color.rgb * w.x + layer1.color.rgb * w.y + layer2.color.rgb * w.z + layer3.color.rgb * w.w ) * i.Varyings.Tint * i.VertexTint.rgb;
 		if ( NormalMap )
 		{
-			float2 packed = SampleLayer( i, Normal0, axis0, offset0 ).ag * w.x + SampleLayer( i, Normal1, axis1, offset1 ).ag * w.y + SampleLayer( i, Normal2, axis2, offset2 ).ag * w.z + SampleLayer( i, Normal3, axis3, offset3 ).ag * w.w;
+			float2 packed = layer0.normal * w.x + layer1.normal * w.y + layer2.normal * w.z + layer3.normal * w.w;
 			o.Normal = TransformNormal( ComputeNormalFromRGTexture( packed ), i.Normal, i.TangentU, i.TangentV );
 		}
 		o.Specular = HasSpecular;
 		if ( HasSpecular )
 		{
-			float2 mask = SampleLayer( i, Specular0, axis0, offset0 ).rg * w.x + SampleLayer( i, Specular1, axis1, offset1 ).rg * w.y + SampleLayer( i, Specular2, axis2, offset2 ).rg * w.z + SampleLayer( i, Specular3, axis3, offset3 ).rg * w.w;
+			float2 mask = layer0.specular * w.x + layer1.specular * w.y + layer2.specular * w.z + layer3.specular * w.w;
 			o.SpecularScale = mask.r * SpecularIntensity;
 			o.Emission = mask.g * o.Albedo;
 		}

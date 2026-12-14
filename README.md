@@ -18,17 +18,17 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [Aperture Desk Job](https://store.steampowered.com/app/1902490) | `deskjob` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Artifact Classic](https://store.steampowered.com/app/583950) | `artifact` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Artifact Foundry](https://store.steampowered.com/app/1269260) | `artifactfoundry` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [CATLINES](https://store.steampowered.com/app/5300870) | `catlines` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Counter-Strike 2](https://store.steampowered.com/app/730) | `cs2` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Deadlock](https://store.steampowered.com/app/1422450) | `deadlock` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Dota 2](https://store.steampowered.com/app/570) | `dota2` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Dota Underlords](https://store.steampowered.com/app/1046930) | `underlords` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [Half-Life: Alyx](https://store.steampowered.com/app/546560) | `hlalyx` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [SteamVR Home](https://store.steampowered.com/app/250820) | `steamvrhome` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
-| [The Lab - Robot Repair](https://store.steampowered.com/app/450390) | `robotrepair` | ❌ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Aperture Desk Job](https://store.steampowered.com/app/1902490) | `deskjob` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Artifact Classic](https://store.steampowered.com/app/583950) | `artifact` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Artifact Foundry](https://store.steampowered.com/app/1269260) | `artifactfoundry` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [CATLINES](https://store.steampowered.com/app/5300870) | `catlines` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Counter-Strike 2](https://store.steampowered.com/app/730) | `cs2` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Deadlock](https://store.steampowered.com/app/1422450) | `deadlock` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Dota 2](https://store.steampowered.com/app/570) | `dota2` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Dota Underlords](https://store.steampowered.com/app/1046930) | `underlords` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [Half-Life: Alyx](https://store.steampowered.com/app/546560) | `hlalyx` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [SteamVR Home](https://store.steampowered.com/app/250820) | `steamvrhome` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
+| [The Lab - Robot Repair](https://store.steampowered.com/app/450390) | `robotrepair` | ✅ | ❌ | ❌ | ✅ | ✅ | ✅ | ✅ |
 
 ### Source 1
 

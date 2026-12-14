@@ -3,6 +3,7 @@ import sbox.surface.v1;
 public struct EffectPaint
 {
 	public float4 Color : COLOR0;
+	public float HasColor : HAS_COLOR0;
 }
 
 [VertexLayout( VertexLayout.Common ), Stream( Stream.Color ), NoDepthWrite,
@@ -46,7 +47,7 @@ public struct Effects : ISurface
 
 	public void Vertex( inout WorldVertexInput v, inout Varyings paint )
 	{
-		if ( !any( paint.Color ) ) paint.Color = 1;
+		if ( paint.HasColor == 0 ) paint.Color = 1;
 	}
 
 	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )

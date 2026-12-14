@@ -1,8 +1,17 @@
 import sbox.surface.v1;
 
-[VertexLayout( VertexLayout.Common ), Stream( Stream.SecondaryUv ), ShaderFlag( "NeedsLightProbe" )]
+public struct LightmapUvs
+{
+	public float2 LightmapUv : TEXCOORD3;
+}
+
+#include "lightmap.slangh"
+
+[VertexLayout( VertexLayout.Common ), Stream( Stream.SecondaryUv ), ShaderFlag( "NeedsLightProbe" ), ShaderFlag( "SupportsLightmapping" )]
 public struct Pbr : ISurface
 {
+	typealias Varyings = LightmapUvs;
+
 	[Srgb, Opacity] Texture2D Color;
 	Texture2D NormalRoughness;
 	Texture2D Metalness;
@@ -28,7 +37,13 @@ public struct Pbr : ISurface
 	float2 SelfIllumScrollSpeed1;
 	float AlphaTestReference = 0.5;
 
-	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
+	public float4 Shade<L : ISurfaceLighting>( SurfaceInput<Varyings> i, L lighting, inout SurfaceOutput o )
+	{
+		Evaluate( i, o );
+		return ShadeWorld( i, lighting, o );
+	}
+
+	public void Evaluate( SurfaceInput<Varyings> i, inout SurfaceOutput o )
 	{
 		float2 uv = i.Uv + frac( AlbedoScrollSpeed1 * i.Time );
 		float4 color = i.Sample( Color, uv );

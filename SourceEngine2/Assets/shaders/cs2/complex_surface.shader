@@ -21,7 +21,7 @@ public struct ComplexUvs
 
 [VertexLayout( VertexLayout.Standard ), Stream( Stream.SecondaryUv ), StreamWhen( Stream.Color, PaintVertexColors ),
 	ShaderFlag( "NeedsLightProbe" ), ShaderFlagOf( "IgnoreFaceNormalsForLighting", "IgnoreFaceNormalsForLighting" ),
-	ShaderFlagOf( "DoNotCastShadows", "DoNotCastShadows" )]
+	ShaderFlagOf( "DoNotCastShadows", "DoNotCastShadows" ), DepthBias( 250, 0.5 )]
 public struct ComplexSurface : ISurface
 {
 	typealias Varyings = ComplexUvs;
@@ -33,6 +33,7 @@ public struct ComplexSurface : ISurface
 	[Srgb, Opacity] Texture2D Color;
 	Texture2D EnvironmentBrdf;
 	[Sampler( Filter.Bilinear, Address.Clamp )] SamplerState BrdfSampler;
+	[Feature, DepthBias, ParameterKey( "DepthBias" )] bool UseDepthBias;
 	[Feature] bool EnvironmentBrdfLookup;
 	Texture2D Normal;
 	[Srgb( false )] Texture2D AnisoGloss;

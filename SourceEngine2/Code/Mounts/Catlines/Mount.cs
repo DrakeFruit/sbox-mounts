@@ -1,8 +1,8 @@
-using Sandbox.Mounting;
+using SourceEngine2;
 
 namespace Catlines;
 
-sealed class Mount : Source2Mount
+sealed class Mount : GameMount
 {
 	public override string Ident => "catlines";
 	public override string Title => "CATLINES";

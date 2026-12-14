@@ -8,6 +8,7 @@ public struct Simple : ISurface
 	Texture2D AmbientOcclusion;
 	Texture2D TintMask;
 
+	[Feature] bool ScaleNormalMap;
 	[Feature] bool MetalnessTexture;
 	[Feature] bool AmbientOcclusionTexture;
 	[Feature, ParameterKey( "TintMask" )] bool UseTintMask;
@@ -19,9 +20,14 @@ public struct Simple : ISurface
 	[Feature, ParameterKey( "Notint" )] bool NoTint;
 	bool UseSecondaryUvForAmbientOcclusion = true;
 	bool UseSecondaryUvForTintMask = true;
+	float NormalMapScaleFactor = 1;
+	float AmbientOcclusionDirectDiffuse = 1;
+	float AmbientOcclusionDirectSpecular = 1;
 	float Metalness;
 	float AlphaTestReference = 0.5;
+	float AntiAliasedEdgeStrength = 1;
 	float OpacityScale = 1;
+	float FadeExponent = 1;
 	float ModelTintAmount = 1;
 	float2 TexCoordScale = 1;
 	float2 TexCoordOffset;
@@ -41,7 +47,7 @@ public struct Simple : ISurface
 		primary.UvDdy = mul( rotation, i.UvDdy * TexCoordScale );
 		float4 color = primary.Sample( Color, uv );
 		float3 normal = primary.Sample( Normal, uv ).rgb;
-		float3 tint = NoTint ? 1.0 : lerp( 1.0, i.VertexTint.rgb * SrgbGammaToLinear( ColorTint ), ModelTintAmount );
+		float3 tint = NoTint ? 1.0 : SrgbGammaToLinear( ColorTint ) * lerp( 1.0, i.VertexTint.rgb, ModelTintAmount );
 		if ( UseTintMask )
 		{
 			float mask = ForceSecondary || ( SecondaryUv && UseSecondaryUvForTintMask ) ? i.Sample( TintMask, i.Uv2 ).r : primary.Sample( TintMask, uv ).r;
@@ -50,6 +56,7 @@ public struct Simple : ISurface
 
 		o.Albedo = color.rgb * tint;
 		o.Normal = i.NormalFromHemiOctahedron( normal.rg );
+		if ( ScaleNormalMap ) o.Normal = normalize( lerp( i.Normal, o.Normal, NormalMapScaleFactor ) );
 		o.Roughness = normal.b;
 		o.Metalness = MetalnessTexture ? color.a : Metalness;
 		o.AmbientOcclusion = 1;
@@ -60,7 +67,13 @@ public struct Simple : ISurface
 			if ( MetalnessTexture )
 				o.AmbientOcclusion = ForceSecondary || ( SecondaryUv && UseSecondaryUvForAmbientOcclusion ) ? i.Sample( AmbientOcclusion, i.Uv2 ).r : primary.Sample( AmbientOcclusion, uv ).r;
 		}
-		o.Opacity = Translucent ? color.a * OpacityScale : ( AlphaTest ? color.a : 1.0 );
+		o.AmbientOcclusionDirectDiffuse = AmbientOcclusionDirectDiffuse;
+		o.AmbientOcclusionDirectSpecular = AmbientOcclusionDirectSpecular;
+		float fade = pow( i.VertexTint.a, FadeExponent );
+		o.Opacity = fade * ( AlphaTest || Translucent ? color.a : 1.0 );
+		if ( Translucent ) o.Opacity *= OpacityScale;
 		o.AlphaTestReference = AlphaTestReference;
+		o.AntiAliasedEdgeStrength = AntiAliasedEdgeStrength;
+		o.OpacityUvScale = TexCoordScale;
 	}
 }

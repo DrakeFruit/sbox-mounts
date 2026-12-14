@@ -1,9 +1,9 @@
-using Sandbox.Mounting.Source2;
+using Sandbox.Mounting;
 using System;
 
 namespace SourceEngine2;
 
-abstract partial class GameMount : BaseMount
+abstract partial class GameMount : Source2Mount
 {
 	/// <summary>Resolve shared Valve shaders and preserve native shader paths.</summary>
 	protected override string ResolveShader( string shader ) => shader switch

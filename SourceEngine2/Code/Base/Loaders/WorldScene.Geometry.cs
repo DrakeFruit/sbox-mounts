@@ -134,10 +134,10 @@ sealed partial class WorldScene
 		{
 			if ( local.FindMaterial( name, group.Key.Material ) is not { } path ) continue;
 			if ( Material.Load( path ) is not { IsError: false } material ) continue;
-			// Aggregates submit in the opaque pass. Overlays and refractive surfaces draw after it.
+			// Aggregates submit in the opaque pass. Blended surfaces must draw after it.
 			bool overlay = source.Overlay;
 			if ( overlay ) material = OverlayMaterial( material );
-			bool sorted = overlay || material.Flags.GetInt( "bWantsFBCopyTexture" ) != 0;
+			bool sorted = overlay || material.Flags.IsTranslucent || material.Flags.GetInt( "bWantsFBCopyTexture" ) != 0;
 			foreach ( var batch in group.Chunk( sorted ? 1 : AggregateRenderer.MaxFragments ) )
 			{
 				var infos = sorted ? null : new List<AggregateFragmentInfo>( batch.Length );

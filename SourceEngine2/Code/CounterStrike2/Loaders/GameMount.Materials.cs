@@ -48,6 +48,13 @@ sealed partial class GameMount
 			return;
 		}
 
+		// Effects always blend, including additive materials with no F_TRANSLUCENT flag.
+		if ( shader == "csgo_effects.vfx" )
+		{
+			material.Attributes.Set( "translucent", 1 );
+			return;
+		}
+
 		if ( shader is "csgo_water.vfx" or "csgo_water_fancy.vfx" )
 		{
 			material.Attributes.Set( "bWantsFBCopyTexture", 1 );

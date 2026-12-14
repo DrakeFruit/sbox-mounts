@@ -24,6 +24,8 @@ public sealed partial class GameMount
 			context.AddError( $"Couldn't register sounds: {e.Message}" );
 		}
 
+		WeaponCatalog.Register( context );
+		VehicleCatalog.Register( this, context );
 	}
 
 	void RegisterAssets( MountContext context, DepotNames.Result names )

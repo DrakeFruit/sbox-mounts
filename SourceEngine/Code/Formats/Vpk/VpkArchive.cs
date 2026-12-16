@@ -8,14 +8,16 @@ internal sealed partial class VpkArchive : IContentArchive
 	private readonly BaseFileSystem _fileSystem;
 	private readonly string _directoryFileName;
 	private readonly string _archiveFileNameFormat;
-	private long _embeddedDataOffset;
+	private readonly long _embeddedDataOffset;
 
-	private readonly Dictionary<string, DirectoryEntry> _files = new( StringComparer.OrdinalIgnoreCase );
+	// Shared with other archives that have an identical directory tree; never mutated after parsing.
+	private readonly DirectoryIndex _index;
+	private Dictionary<string, DirectoryEntry> _files => _index.Files;
 	private readonly object _archiveLock = new();
 	private readonly Dictionary<ushort, ArchiveFile> _archives = [];
 	private bool _disposed;
 
-	private readonly record struct DirectoryEntry( ushort ArchiveIndex, uint Offset, uint Length, uint Crc, ReadOnlyMemory<byte> Preload );
+	private readonly record struct DirectoryEntry( ushort ArchiveIndex, ushort PreloadSize, uint Offset, uint Length, uint Crc, int PreloadOffset );
 
 	public VpkArchive( BaseFileSystem fileSystem, string dirFilePath )
 	{
@@ -29,7 +31,7 @@ internal sealed partial class VpkArchive : IContentArchive
 		var suffixLength = dirFilePath.EndsWith( "_dir.vpk", StringComparison.OrdinalIgnoreCase ) ? 8 : 4;
 		_archiveFileNameFormat = dirFilePath[..^suffixLength] + "_{0:000}.vpk";
 		using var stream = fileSystem.OpenRead( dirFilePath );
-		ReadDirectory( stream );
+		_index = ReadDirectory( stream, out _embeddedDataOffset );
 	}
 
 	private static string NormalizePath( string path ) => path.Replace( '\\', '/' );
@@ -39,7 +41,7 @@ internal sealed partial class VpkArchive : IContentArchive
 	public (uint Crc, long Length)? GetChecksum( string path )
 	{
 		var entry = _files[path];
-		return (entry.Crc, (long)entry.Length + entry.Preload.Length);
+		return (entry.Crc, (long)entry.Length + entry.PreloadSize);
 	}
 
 	public Stream OpenFile( string filePath )
@@ -48,8 +50,9 @@ internal sealed partial class VpkArchive : IContentArchive
 		if ( !_files.TryGetValue( NormalizePath( filePath ), out var entry ) )
 			throw new FileNotFoundException( $"Could not find file '{filePath}' in VPK archive.", filePath );
 
+		var preload = entry.PreloadSize == 0 ? default : _index.RetainedTree.AsMemory( entry.PreloadOffset, entry.PreloadSize );
 		if ( entry.Length == 0 )
-			return ArchiveFile.OpenPreload( entry.Preload );
+			return ArchiveFile.OpenPreload( preload );
 
 		lock ( _archiveLock )
 		{
@@ -62,7 +65,7 @@ internal sealed partial class VpkArchive : IContentArchive
 				_archives.Add( entry.ArchiveIndex, archive );
 			}
 			var offset = entry.Offset + (entry.ArchiveIndex == EmbeddedArchiveIndex ? _embeddedDataOffset : 0);
-			return archive.OpenRead( offset, entry.Length, entry.Preload );
+			return archive.OpenRead( offset, entry.Length, preload );
 		}
 	}
 

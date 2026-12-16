@@ -6,16 +6,24 @@ namespace Source1;
 
 public abstract partial class SourceGameMount
 {
-	internal readonly record struct SourceFile( string Filename, IContentArchive Package, BaseFileSystem FileSystem = null )
+	// Share one filesystem reference across a loose source, keeping every file record to two references.
+	private sealed class LooseFiles( BaseFileSystem fs, IEnumerable<string> paths ) : IContentArchive
 	{
-		public Stream Open() => Package is null ? FileSystem.OpenRead( Filename ) : Package.OpenFile( Filename );
+		public IEnumerable<string> GetFilePaths() => paths;
+		public Stream OpenFile( string path ) => fs.OpenRead( path );
+		public void Dispose() { } // The mount host owns the filesystem.
+	}
+
+	internal readonly record struct SourceFile( string Filename, IContentArchive Package )
+	{
+		public Stream Open() => Package.OpenFile( Filename );
 		public string ReadText()
 		{
 			using var reader = new StreamReader( Open() );
 			return reader.ReadToEnd();
 		}
 
-		public Stream OpenHeader( int length ) => Package is null ? FileSystem.OpenRead( Filename ) : Package.OpenFileHeader( Filename, length );
+		public Stream OpenHeader( int length ) => Package.OpenFileHeader( Filename, length );
 	}
 
 	/// <summary>
@@ -292,14 +300,15 @@ public abstract partial class SourceGameMount
 				continue;
 			}
 
-			foreach ( var path in source.Files ?? EnumerateContentFiles( source.FileSystem, source.Path, source.Recursive ) )
+			var loose = new LooseFiles( source.FileSystem, source.Files ?? EnumerateContentFiles( source.FileSystem, source.Path, source.Recursive ) );
+			foreach ( var path in loose.GetFilePaths() )
 			{
 				if ( IsArchive( path ) )
 					continue;
 				var virtualPath = source.Prefix + (source.Path.Length == 0 ? path : path[(source.Path.Length + 1)..]);
 				if ( source.Include?.Invoke( virtualPath ) == false )
 					continue;
-				if ( !files.Add( virtualPath, new SourceFile( path, null, source.FileSystem ) ) )
+				if ( !files.Add( virtualPath, new SourceFile( path, loose ) ) )
 					Log.Trace( $"{path}: '{virtualPath}' was not indexed because an earlier content source takes precedence." );
 			}
 		}

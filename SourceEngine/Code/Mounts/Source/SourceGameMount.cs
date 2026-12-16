@@ -74,6 +74,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 				IndexMapPaks( next, cache );
 				next.RemoveUnavailableModels();
 			}
+			next.Files.TrimExcess();
 			var foundResources = next.Resources.Count > 0;
 			ReplaceIndex( next );
 			next = null;
@@ -159,6 +160,9 @@ public abstract partial class SourceGameMount : BaseGameMount
 			context.AddError( $"Source surfaces were not mounted: {e.Message}" );
 		}
 
+		// Registration and map discovery are complete. Lookups use Files from here on.
+		current.Resources.Clear();
+		current.Resources.TrimExcess();
 		cache.Save();
 		IsMounted = true;
 		return Task.CompletedTask;

@@ -53,7 +53,7 @@ internal sealed partial class VpkArchive
 		return string.Concat( prefix, buffer[..length], suffix );
 	}
 
-	private void ReadDirectory( Stream stream )
+	private static DirectoryIndex ReadDirectory( Stream stream, out long embeddedDataOffset )
 	{
 		using var reader = new BinaryReader( stream, Encoding.UTF8, leaveOpen: true );
 		if ( stream.Length < 12 || reader.ReadUInt32() != 0x55aa1234 )
@@ -84,9 +84,16 @@ internal sealed partial class VpkArchive
 		var treeEnd = stream.Position + treeSize;
 		if ( treeSize == 0 || treeSize > Array.MaxLength || treeEnd > stream.Length )
 			throw new InvalidDataException( "Invalid VPK directory tree size." );
-		_embeddedDataOffset = treeEnd;
+		embeddedDataOffset = treeEnd;
 		var tree = new byte[(int)treeSize];
 		stream.ReadExactly( tree );
+		return DirectoryIndexCache.GetOrParse( version, embeddedSize, tree );
+	}
+
+	private static DirectoryIndex Parse( byte[] tree, long embeddedSize )
+	{
+		var files = new Dictionary<string, DirectoryEntry>( StringComparer.OrdinalIgnoreCase );
+		var hasPreload = false;
 		var directoryReader = new DirectoryReader( tree );
 
 		while ( true )
@@ -131,7 +138,7 @@ internal sealed partial class VpkArchive
 
 					var preloadOffset = directoryReader.Position;
 					directoryReader.ReadBytes( preloadSize );
-					var preload = preloadSize == 0 ? default : tree.AsMemory( preloadOffset, preloadSize );
+					hasPreload |= preloadSize != 0;
 					var path = CreatePath( prefix, name, suffix );
 					if ( suffixHasSeparators || name.IndexOfAny( (byte)'/', (byte)'\\' ) >= 0 )
 					{
@@ -142,12 +149,16 @@ internal sealed partial class VpkArchive
 					{
 						throw new InvalidDataException( $"Invalid VPK entry path '{path}'." );
 					}
-					_files[path] = new( archiveIndex, offset, length, crc, preload );
+					files[path] = new( archiveIndex, preloadSize, offset, length, crc, preloadOffset );
 				}
 			}
 		}
 
 		if ( !directoryReader.IsComplete )
 			throw new InvalidDataException( "VPK directory tree size does not match its contents." );
+
+		files.TrimExcess();
+		// Preload offsets refer into the tree. Otherwise the digest alone identifies a match.
+		return new DirectoryIndex( files, hasPreload ? tree : null );
 	}
 }

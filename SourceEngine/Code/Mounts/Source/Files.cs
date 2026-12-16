@@ -137,13 +137,61 @@ public abstract partial class SourceGameMount
 			? directoryArchive : path;
 	}
 
+	// Most virtual paths are also the archive filename. One source per archive covers
+	// all of those files. Only aliases and loose paths need a separate physical name.
+	private sealed class FileTable : PathTable<SourceFile>
+	{
+		private readonly int[] sources;
+		private readonly SourceFile[] files;
+
+		public FileTable( Dictionary<string, SourceFile> directory ) : base( directory.Keys.ToArray() )
+		{
+			sources = new int[directory.Count];
+			var archives = new Dictionary<IContentArchive, int>( ReferenceEqualityComparer.Instance );
+			var entries = new List<SourceFile>();
+			int i = 0;
+			foreach ( var (path, file) in directory )
+			{
+				if ( path != file.Filename )
+				{
+					sources[i++] = entries.Count;
+					entries.Add( file );
+					continue;
+				}
+
+				if ( !archives.TryGetValue( file.Package, out var id ) )
+				{
+					archives[file.Package] = id = entries.Count;
+					entries.Add( new( null, file.Package ) );
+				}
+				sources[i++] = id;
+			}
+			files = entries.ToArray();
+		}
+
+		protected override SourceFile ValueAt( int index )
+		{
+			var file = files[sources[index]];
+			return file.Filename is null ? new SourceFile( paths[index], file.Package ) : file;
+		}
+	}
+
 	private sealed class FileIndex( Dictionary<string, ResourceFactory> types = null ) : IDisposable
 	{
 		private readonly Dictionary<string, ResourceFactory>.AlternateLookup<ReadOnlySpan<char>> extensions = (types ?? FileTypes).GetAlternateLookup<ReadOnlySpan<char>>();
 		private int references = 1;
 		public readonly object Scope = new();
 		public readonly List<IContentArchive> Packages = [];
-		public readonly Dictionary<string, SourceFile> Files = new( StringComparer.OrdinalIgnoreCase );
+		public Dictionary<string, SourceFile> Pending { get; private set; } = new( StringComparer.OrdinalIgnoreCase );
+		public FileTable Directory { get; private set; }
+		public IReadOnlyDictionary<string, SourceFile> Files => Directory is null ? Pending : Directory;
+
+		public void Seal()
+		{
+			Directory = new FileTable( Pending );
+			Pending = null;
+		}
+
 		public readonly Dictionary<string, BspPakArchive> MapPaks = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, string> ContentParents = new( StringComparer.OrdinalIgnoreCase );
 		public readonly HashSet<string> SoundscapeRoots = new( StringComparer.OrdinalIgnoreCase );
@@ -154,6 +202,8 @@ public abstract partial class SourceGameMount
 		public readonly List<string> Errors = [];
 		public readonly HashSet<string> FemaleActors = new( StringComparer.OrdinalIgnoreCase );
 		public SoundMix SoundMix;
+		public SourceSceneSounds Scenes;
+		public readonly Dictionary<string, FaceScene> FaceScenes = new( StringComparer.OrdinalIgnoreCase );
 		public readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Dictionary<string, string>>> Captions = new();
 		public readonly Dictionary<string, List<SourceFile>> CaptionFiles = new( StringComparer.OrdinalIgnoreCase );
 		public readonly Dictionary<string, SourceSurfaceDefinition> Surfaces = new( StringComparer.OrdinalIgnoreCase );
@@ -195,7 +245,7 @@ public abstract partial class SourceGameMount
 			}
 			if ( path.Equals( "scripts/talker/response_rules.txt", StringComparison.OrdinalIgnoreCase ) )
 				TalkerManifests.Add( file );
-			if ( !Files.TryAdd( path, file ) )
+			if ( !Pending.TryAdd( path, file ) )
 				return false;
 
 			if ( path.StartsWith( "scripts/propdata/", StringComparison.OrdinalIgnoreCase )
@@ -295,7 +345,7 @@ public abstract partial class SourceGameMount
 					if ( source.Replaces?.Invoke( virtualPath ) != true )
 						files.Add( virtualPath, new SourceFile( path, indexed ) );
 					else if ( files.Files.ContainsKey( virtualPath ) )
-						files.Files[virtualPath] = new SourceFile( path, indexed );
+						files.Pending[virtualPath] = new SourceFile( path, indexed );
 				}
 				continue;
 			}

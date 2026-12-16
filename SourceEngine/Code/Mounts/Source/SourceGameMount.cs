@@ -74,7 +74,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 				IndexMapPaks( next, cache );
 				next.RemoveUnavailableModels();
 			}
-			next.Files.TrimExcess();
+			next.Seal();
 			var foundResources = next.Resources.Count > 0;
 			ReplaceIndex( next );
 			next = null;
@@ -114,7 +114,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 	protected override string FindFileName( ReadOnlySpan<char> path )
 	{
-		return index.Files.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue( path, out var key, out _ ) ? key : null;
+		return index.Directory?.FindName( path );
 	}
 
 	protected override Task Mount( MountContext context )

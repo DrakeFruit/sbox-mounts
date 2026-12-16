@@ -31,7 +31,7 @@ public abstract partial class SourceGameMount
 				continue;
 			}
 
-			var scoped = new SourceSoundscapes();
+			var scoped = new SourceSoundscapes( catalog );
 			foreach ( var path in scopedPaths )
 				Add( scoped, path, root );
 			if ( extraScript )

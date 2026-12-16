@@ -2,12 +2,17 @@ using System;
 
 namespace Source1;
 
-internal sealed class SourceSoundscapes
+internal sealed class SourceSoundscapes( SourceSoundscapes shared = null )
 {
 	internal sealed record Entry( SourceSoundDefinition Sound, bool Random, (float Min, float Max) Time, bool Ambient );
 	internal sealed record Definition( IReadOnlyList<Entry> Entries, IReadOnlyList<string> Diagnostics );
 	private readonly Dictionary<string, (VmtNode Node, string Path)> definitions = new( StringComparer.OrdinalIgnoreCase );
 	internal IEnumerable<string> Names => definitions.Keys;
+
+	// A map can overlay a single script on the global catalog. Share only leaf commands
+	// from the same parsed script. Nested references and random volumes still resolve per map.
+	private readonly Dictionary<(VmtNode Command, string Path, float Volume, bool Ambient), Entry> sounds = shared?.sounds ?? [];
+	private readonly HashSet<string> messages = shared?.messages ?? [];
 
 	private readonly Dictionary<string, Definition> expanded = new( StringComparer.OrdinalIgnoreCase );
 
@@ -31,7 +36,15 @@ internal sealed class SourceSoundscapes
 		var entries = new List<Entry>();
 		var diagnostics = new HashSet<string>( StringComparer.Ordinal );
 		Expand( name, 1, 0, 0, -1, -1, false );
-		return expanded[name] = new( entries.AsReadOnly(), diagnostics.ToArray() );
+		return expanded[name] = new( entries.ToArray(), diagnostics.Select( ShareMessage ).ToArray() );
+
+		string ShareMessage( string message )
+		{
+			if ( messages.TryGetValue( message, out var existing ) ) return existing;
+			messages.Add( message );
+			return message;
+		}
+
 		void Expand( string current, float masterVolume, int depth, int startingPosition, int positionOverride, int ambientOverride, bool forceOrigin )
 		{
 			if ( depth > 8 )
@@ -110,24 +123,29 @@ internal sealed class SourceSoundscapes
 					throw new InvalidDataException( $"{path}: invalid soundscape volume." );
 				if ( volumeRange.Max * masterVolume == 0 )
 					continue;
-				var sound = SourceSoundDefinition.Parse( command, path );
-				sound = sound with
+				var key = (command, path, masterVolume, !randomPosition);
+				if ( !sounds.TryGetValue( key, out var entry ) )
 				{
-					Volume = (volumeRange.Min * masterVolume, volumeRange.Max * masterVolume)
-				};
-				if ( random && !parameters.Contains( "soundlevel" ) && !parameters.Contains( "attenuation" ) )
+					var sound = SourceSoundDefinition.Parse( command, path );
 					sound = sound with
 					{
-						SoundLevel = 0
+						Volume = (volumeRange.Min * masterVolume, volumeRange.Max * masterVolume)
 					};
-				var time = random ? SourceSoundDefinition.Range( parameters.String( "time", "0" ), path ) : default;
-				if ( time.Min < 0 )
-					throw new InvalidDataException( $"{path}: random sound time cannot be negative." );
-				if ( !random && sound.Pitch != (1f, 1f) )
+					if ( random && !parameters.Contains( "soundlevel" ) && !parameters.Contains( "attenuation" ) )
+						sound = sound with
+						{
+							SoundLevel = 0
+						};
+					var time = random ? SourceSoundDefinition.Range( parameters.String( "time", "0" ), path ) : default;
+					if ( time.Min < 0 )
+						throw new InvalidDataException( $"{path}: random sound time cannot be negative." );
+					sounds[key] = entry = new( sound, random, time, !randomPosition );
+				}
+				if ( !random && entry.Sound.Pitch != (1f, 1f) )
 					diagnostics.Add( $"{path}: native soundscape loops do not support authored pitch; using normal pitch." );
 				if ( parameters.Contains( "radius" ) || parameters.Contains( "suppress_on_restore" ) )
 					diagnostics.Add( $"{path}: loop radii and Source save/restore suppression are not represented." );
-				entries.Add( new( sound, random, time, !randomPosition ) );
+				entries.Add( entry );
 			}
 		}
 	}

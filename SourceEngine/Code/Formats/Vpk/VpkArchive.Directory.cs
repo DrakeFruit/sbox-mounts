@@ -157,7 +157,6 @@ internal sealed partial class VpkArchive
 		if ( !directoryReader.IsComplete )
 			throw new InvalidDataException( "VPK directory tree size does not match its contents." );
 
-		files.TrimExcess();
 		// Preload offsets refer into the tree. Otherwise the digest alone identifies a match.
 		return new DirectoryIndex( files, hasPreload ? tree : null );
 	}

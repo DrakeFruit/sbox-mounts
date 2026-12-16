@@ -30,16 +30,14 @@ public abstract partial class SourceGameMount
 		return _expressions[name] = file;
 	}
 
-	SourceSceneSounds _scenes;
-	readonly Dictionary<string, FaceScene> _faceScenes = new( StringComparer.OrdinalIgnoreCase );
-
-	internal float SceneDuration( string path ) => _scenes?.Duration( path ) ?? 0;
+	internal float SceneDuration( string path ) => index.Scenes?.Duration( path ) ?? 0;
 
 	internal FaceScene FacialScene( string path )
 	{
 		if ( string.IsNullOrEmpty( path ) ) return null;
-		if ( !_faceScenes.TryGetValue( path, out var scene ) )
-			_faceScenes[path] = scene = _scenes?.ReadFace( path );
+		using var files = AcquireIndex();
+		if ( !files.FaceScenes.TryGetValue( path, out var scene ) )
+			files.FaceScenes[path] = scene = files.Scenes?.ReadFace( path );
 		return scene;
 	}
 
@@ -68,9 +66,8 @@ public abstract partial class SourceGameMount
 		try
 		{
 			const string rules = "scripts/talker/response_rules.txt";
-			using var image = files.Files.TryGetValue( "scenes/scenes.image", out var archive ) ? archive.Open() : null;
-			_scenes = image is null ? null : new SourceSceneSounds( image );
-			if ( Exists( rules ) && SourceResponseRules.Parse( rules, Read, Exists, _scenes, files.TalkerManifests.Skip( 1 ).Select( file => file.ReadText() ) ) is { Count: > 0 } concepts )
+			files.Scenes = files.Files.TryGetValue( "scenes/scenes.image", out var archive ) ? new SourceSceneSounds( archive.Open ) : null;
+			if ( Exists( rules ) && SourceResponseRules.Parse( rules, Read, Exists, files.Scenes, files.TalkerManifests.Skip( 1 ).Select( file => file.ReadText() ) ) is { Count: > 0 } concepts )
 				context.Add( ResourceType.Text, rules + ".json", new SourceSpeechLoader( concepts ) );
 		}
 		catch ( Exception e ) when ( e is IOException or InvalidDataException or NotSupportedException )

@@ -12,7 +12,6 @@ internal sealed partial class VpkArchive : IContentArchive
 
 	// Shared with other archives that have an identical directory tree; never mutated after parsing.
 	private readonly DirectoryIndex _index;
-	private Dictionary<string, DirectoryEntry> _files => _index.Files;
 	private readonly object _archiveLock = new();
 	private readonly Dictionary<ushort, ArchiveFile> _archives = [];
 	private bool _disposed;
@@ -36,18 +35,18 @@ internal sealed partial class VpkArchive : IContentArchive
 
 	private static string NormalizePath( string path ) => path.Replace( '\\', '/' );
 
-	public IEnumerable<string> GetFilePaths() => _files.Keys;
+	public IEnumerable<string> GetFilePaths() => _index.Keys;
 
 	public (uint Crc, long Length)? GetChecksum( string path )
 	{
-		var entry = _files[path];
+		var entry = _index[path];
 		return (entry.Crc, (long)entry.Length + entry.PreloadSize);
 	}
 
 	public Stream OpenFile( string filePath )
 	{
 		ThrowIfDisposed();
-		if ( !_files.TryGetValue( NormalizePath( filePath ), out var entry ) )
+		if ( !_index.TryGetValue( NormalizePath( filePath ), out var entry ) )
 			throw new FileNotFoundException( $"Could not find file '{filePath}' in VPK archive.", filePath );
 
 		var preload = entry.PreloadSize == 0 ? default : _index.RetainedTree.AsMemory( entry.PreloadOffset, entry.PreloadSize );

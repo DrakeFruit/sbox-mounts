@@ -5,7 +5,13 @@ namespace Source1;
 internal sealed partial class VpkArchive
 {
 	// Only the directory is shared. Streams and offsets into the data section belong to each archive.
-	private sealed record DirectoryIndex( Dictionary<string, DirectoryEntry> Files, byte[] RetainedTree );
+	private sealed class DirectoryIndex( Dictionary<string, DirectoryEntry> files, byte[] retainedTree )
+		: PathTable<DirectoryEntry>( files.Keys.ToArray() )
+	{
+		private readonly DirectoryEntry[] entries = files.Values.ToArray();
+		public readonly byte[] RetainedTree = retainedTree;
+		protected override DirectoryEntry ValueAt( int index ) => entries[index];
+	}
 
 	private static class DirectoryIndexCache
 	{

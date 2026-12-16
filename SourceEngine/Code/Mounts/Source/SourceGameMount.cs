@@ -168,6 +168,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 		// Registration and map discovery are complete. Lookups use Files from here on.
 		current.Resources.Clear();
 		current.Resources.TrimExcess();
+		current.Directory.FinishRegistration();
 		cache.Save();
 		IsMounted = true;
 		return Task.CompletedTask;

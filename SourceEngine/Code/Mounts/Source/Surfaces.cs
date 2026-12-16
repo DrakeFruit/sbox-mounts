@@ -128,8 +128,8 @@ public abstract partial class SourceGameMount
 		HashSet<string> missing = null;
 		foreach ( var wave in definition.Waves )
 		{
-			if ( index.Files.TryGetValue( wave.Replace( '\\', '/' ), out var file ) )
-				waves[count++] = file.Filename == wave ? file.Filename : wave;
+			if ( index.Directory?.FindName( wave.Replace( '\\', '/' ) ) is { } name )
+				waves[count++] = name == wave ? name : wave;
 			else
 				(missing ??= new( StringComparer.OrdinalIgnoreCase )).Add( wave );
 		}

@@ -6,7 +6,7 @@ namespace Source1;
 
 public abstract partial class SourceGameMount
 {
-	// Share one filesystem reference across a loose source, keeping every file record to two references.
+	// Share one filesystem reference across a loose source.
 	private sealed class LooseFiles( BaseFileSystem fs, IEnumerable<string> paths ) : IContentArchive
 	{
 		public IEnumerable<string> GetFilePaths() => paths;
@@ -14,7 +14,7 @@ public abstract partial class SourceGameMount
 		public void Dispose() { } // The mount host owns the filesystem.
 	}
 
-	internal readonly record struct SourceFile( string Filename, IContentArchive Package )
+	internal readonly record struct SourceFile( string Filename, IContentArchive Package, int ArchiveEntry = -1 )
 	{
 		public Stream Open() => Package.OpenFile( Filename );
 		public string ReadText()
@@ -137,42 +137,98 @@ public abstract partial class SourceGameMount
 			? directoryArchive : path;
 	}
 
-	// Most virtual paths are also the archive filename. One source per archive covers
-	// all of those files. Only aliases and loose paths need a separate physical name.
+	// Most paths exactly match a VPK entry. Reference its name by index across mounts.
+	// Aliases, loose files and other archive formats retain their original spelling.
 	private sealed class FileTable : PathTable<SourceFile>
 	{
 		private readonly int[] sources;
 		private readonly SourceFile[] files;
+		private readonly int[] names;
+		private readonly string[] other;
+		private string[] initial;
 
-		public FileTable( Dictionary<string, SourceFile> directory ) : base( directory.Keys.ToArray() )
+		public FileTable( Dictionary<string, SourceFile> directory ) : this( directory, directory.Keys.ToArray() ) { }
+
+		private FileTable( Dictionary<string, SourceFile> directory, string[] keys ) : base( keys )
 		{
-			sources = new int[directory.Count];
-			var archives = new Dictionary<IContentArchive, int>( ReferenceEqualityComparer.Instance );
+			initial = keys;
+			sources = new int[Count];
+			var packages = new Dictionary<IContentArchive, int>( ReferenceEqualityComparer.Instance );
 			var entries = new List<SourceFile>();
+			// For VPK mounts, negative name IDs select the remaining plain strings.
+			// Other mounts can use the original key array directly.
+			if ( directory.Values.Any( file => file.ArchiveEntry >= 0 ) ) names = new int[Count];
+			var paths = new List<string>();
 			int i = 0;
 			foreach ( var (path, file) in directory )
 			{
 				if ( path != file.Filename )
 				{
-					sources[i++] = entries.Count;
+					sources[i] = entries.Count;
 					entries.Add( file );
-					continue;
+				}
+				else
+				{
+					if ( !packages.TryGetValue( file.Package, out var id ) )
+					{
+						packages[file.Package] = id = entries.Count;
+						entries.Add( new( null, file.Package ) );
+					}
+					sources[i] = id;
 				}
 
-				if ( !archives.TryGetValue( file.Package, out var id ) )
+				if ( names is not null )
 				{
-					archives[file.Package] = id = entries.Count;
-					entries.Add( new( null, file.Package ) );
+					if ( file.ArchiveEntry >= 0 && path == file.Filename )
+						names[i] = file.ArchiveEntry;
+					else
+					{
+						names[i] = ~paths.Count;
+						paths.Add( path );
+					}
 				}
-				sources[i++] = id;
+				i++;
 			}
+
 			files = entries.ToArray();
+			other = paths.ToArray();
 		}
 
-		protected override SourceFile ValueAt( int index )
+		public void FinishRegistration()
+		{
+			if ( names is not null ) initial = null;
+		}
+
+		private VpkArchive Archive( int index ) => (VpkArchive)files[sources[index]].Package;
+
+		internal override bool Matches( int index, ReadOnlySpan<char> path )
+		{
+			if ( initial is { } keys ) return path.Equals( keys[index], StringComparison.OrdinalIgnoreCase );
+			int id = names[index];
+			return id < 0 ? path.Equals( other[~id], StringComparison.OrdinalIgnoreCase ) : Archive( index ).Matches( id, path );
+		}
+
+		internal override string KeyAt( int index )
+		{
+			if ( initial is { } keys ) return keys[index];
+			int id = names[index];
+			return id < 0 ? other[~id] : Archive( index ).NameAt( id );
+		}
+
+		public string FindName( ReadOnlySpan<char> path )
+		{
+			int index = IndexOf( path );
+			if ( index < 0 ) return null;
+			if ( names is null || names[index] < 0 ) return KeyAt( index );
+			return Archive( index ).LoaderName( names[index], initial?[index] );
+		}
+
+		protected override SourceFile ValueAt( int index, string key )
 		{
 			var file = files[sources[index]];
-			return file.Filename is null ? new SourceFile( paths[index], file.Package ) : file;
+			if ( file.Filename is not null ) return file;
+			var path = initial is null && names[index] >= 0 ? Archive( index ).NameAt( names[index], key ) : KeyAt( index );
+			return new SourceFile( path, file.Package );
 		}
 	}
 
@@ -336,16 +392,19 @@ public abstract partial class SourceGameMount
 				{
 					package?.Dispose();
 				}
+				// VPK enumeration follows directory order, including paths skipped by filters.
+				int ordinal = 0;
 				foreach ( var path in indexed.GetFilePaths() )
 				{
+					int entry = indexed is VpkArchive ? ordinal++ : -1;
 					if ( !path.StartsWith( ArchiveRoot, StringComparison.OrdinalIgnoreCase ) ) continue;
 					var virtualPath = path[ArchiveRoot.Length..];
 					if ( source.Include?.Invoke( virtualPath ) == false )
 						continue;
 					if ( source.Replaces?.Invoke( virtualPath ) != true )
-						files.Add( virtualPath, new SourceFile( path, indexed ) );
+						files.Add( virtualPath, new SourceFile( path, indexed, entry ) );
 					else if ( files.Files.ContainsKey( virtualPath ) )
-						files.Pending[virtualPath] = new SourceFile( path, indexed );
+						files.Pending[virtualPath] = new SourceFile( path, indexed, entry );
 				}
 				continue;
 			}

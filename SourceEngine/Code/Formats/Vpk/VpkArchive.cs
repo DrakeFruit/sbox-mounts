@@ -35,7 +35,7 @@ internal sealed partial class VpkArchive : IContentArchive
 
 	private static string NormalizePath( string path ) => path.Replace( '\\', '/' );
 
-	public IEnumerable<string> GetFilePaths() => _index.Keys;
+	public IEnumerable<string> GetFilePaths() => _index.Paths;
 
 	public (uint Crc, long Length)? GetChecksum( string path )
 	{

@@ -112,6 +112,11 @@ public abstract partial class SourceGameMount : BaseGameMount
 		lock ( animations ) animations.Clear();
 	}
 
+	protected override string FindFileName( ReadOnlySpan<char> path )
+	{
+		return index.Files.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue( path, out var key, out _ ) ? key : null;
+	}
+
 	protected override Task Mount( MountContext context )
 	{
 		var cache = new SourceIndexCache( Ident );
@@ -129,7 +134,7 @@ public abstract partial class SourceGameMount : BaseGameMount
 
 		foreach ( var resource in current.Resources )
 		{
-			context.Add( resource.Factory.Type, resource.Path, resource.Factory.Create( resource.Path ) );
+			context.AddFile( resource.Factory.Type, resource.Path, resource.Factory.Create );
 			if ( resource.Factory.Type == ResourceType.Scene && !IsRespawn )
 			{
 				context.Add( ResourceType.Scene, $"{resource.Path}_skybox", new MapLoader( resource.Path, skybox: true ) );

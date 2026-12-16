@@ -121,16 +121,21 @@ public abstract partial class SourceGameMount
 
 	internal SourceSoundDefinition ResolveSurfaceSound( SourceSoundDefinition definition )
 	{
+		// Keep the existing filename from the index when spelling and case match. The script
+		// can reference a loose file by a virtual name different from the one on disk.
+		var waves = new string[definition.Waves.Count];
+		var count = 0;
 		HashSet<string> missing = null;
-		for ( var i = 0; i < definition.Waves.Count; ++i )
+		foreach ( var wave in definition.Waves )
 		{
-			var wave = definition.Waves[i];
-			if ( FindContentFile( index, wave ) is null )
+			if ( index.Files.TryGetValue( wave.Replace( '\\', '/' ), out var file ) )
+				waves[count++] = file.Filename == wave ? file.Filename : wave;
+			else
 				(missing ??= new( StringComparer.OrdinalIgnoreCase )).Add( wave );
 		}
 		if ( missing is null )
-			return definition;
-		var available = definition.Waves.Where( wave => !missing.Contains( wave ) ).ToArray();
+			return definition with { Waves = waves };
+		var available = waves[..count];
 		var outcome = available.Length > 0 ? "Only available variants will be used." : "That sound slot will be empty.";
 		Log.Trace( $"{Title}: surface sound '{definition.Name}' from '{definition.SourcePath}' references missing waves: {string.Join( ", ", missing )}. {outcome} Physical surface properties remain available." );
 		return available.Length > 0 ? definition with { Waves = available } : null;

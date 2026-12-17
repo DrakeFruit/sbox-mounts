@@ -5,7 +5,7 @@ using System.Text;
 namespace Unity;
 
 /// <summary>An object with a skeleton, and the animations of its controller.</summary>
-internal sealed class CharacterBuilder( GameMount mount, ModelSource source )
+internal sealed partial class CharacterBuilder( GameMount mount, ModelSource source )
 {
 	sealed class Bone
 	{
@@ -35,7 +35,7 @@ internal sealed class CharacterBuilder( GameMount mount, ModelSource source )
 	SceneNode pathRoot;
 	AvatarData avatar;
 
-	public Model Build( string path )
+	public Model Build( string path, ModelSource physics )
 	{
 		var root = source.Root;
 		var nodes = new Dictionary<ObjectRef, SceneNode>();
@@ -49,12 +49,23 @@ internal sealed class CharacterBuilder( GameMount mount, ModelSource source )
 		var parts = source.Parts.Select( p => (p.Node, p.Renderer, Mesh: new MeshData( mount.Data, p.Mesh ),
 			Bones: p.Renderer.Bones.Select( b => nodes.GetValueOrDefault( b, root ) ).ToArray()) ).ToList();
 		var needed = new HashSet<SceneNode> { root };
-		foreach ( var part in parts )
-			foreach ( var bone in IsSkinned( part.Mesh, part.Bones ) ? part.Bones : [part.Node] )
-				for ( var node = bone; node is not null && needed.Add( node ); node = node.Parent ) { }
+		void Include( SceneNode node )
+		{
+			while ( node is not null && needed.Add( node ) ) node = node.Parent;
+		}
 
-		avatar = new( AnimatorData.Read( root.Component( ClassId.Animator ) ).Avatar );
-		pathRoot = root.Children.Prepend( root ).FirstOrDefault( n => n.Children.Any( c => avatar.Paths.Contains( Checksum( c.Name ) ) ), root );
+		foreach ( var part in parts )
+			foreach ( var bone in IsSkinned( part.Mesh, part.Bones ) ? part.Bones : [part.Node] ) Include( bone );
+
+		var limbs = physics is null ? null : FindLimbs( physics, nodes );
+		if ( limbs is not null )
+			foreach ( var limb in limbs.Values ) Include( limb );
+
+		if ( root.Component( ClassId.Animator ) is { IsNull: false } animator && AnimatorData.Read( animator ).Avatar is { IsNull: false } asset )
+		{
+			avatar = new( asset );
+			pathRoot = root.Children.Prepend( root ).FirstOrDefault( n => n.Children.Any( c => avatar.Paths.Contains( Checksum( c.Name ) ) ), root );
+		}
 		AddBones( root, -1, null, needed );
 		BindBones( parts );
 		foreach ( var bone in bones )
@@ -63,23 +74,27 @@ internal sealed class CharacterBuilder( GameMount mount, ModelSource source )
 			bone.Offset = Matrix( bone.Pose ) * inverse;
 		}
 
-		skin = [.. bones.Select( _ => new List<Vector3>() )];
+		if ( limbs is null && mount.GenerateRagdolls && bones.Count >= FewestLimbs )
+			skin = [.. bones.Select( _ => new List<Vector3>() )];
 		var builder = Model.Builder.WithName( path );
 		foreach ( var bone in bones ) builder.AddBone( bone.Name, bone.Pose.Position, bone.Pose.Rotation, bone.Parent < 0 ? null : bones[bone.Parent].Name );
 		foreach ( var part in parts )
 			for ( int i = 0; i < Math.Min( part.Renderer.Materials.Length, part.Mesh.SubMeshes.Length ); i++ )
 				AddMesh( builder, part.Node, part.Mesh, part.Bones, i, part.Renderer.Materials[i] );
 
-		if ( bones.Count >= FewestLimbs )
+		if ( limbs is not null )
+			AddPhysics( builder, physics, limbs );
+		else if ( skin is not null )
 			Ragdoll.Add( builder, [.. bones.Select( b => (b.Name, b.Parent, b.Pose) )], skin );
 		else if ( source.Shapes.Count > 0 )
 		{
-			var body = builder.AddBody( source.Mass ?? 0, Surface.FindByName( "flesh" ), bones[0].Name );
+			var body = builder.AddBody( source.Mass ?? 0, Surface.FindByName( mount.SurfaceName( source.Shapes[0].Shape.Surface ) ), bones[0].Name );
+			if ( root.Body is { } settings ) body.SetDamping( settings.LinearDamping, settings.AngularDamping );
 			foreach ( var (node, shape) in source.Shapes )
 				Geometry.AddShape( body, shape.Mesh.IsNull ? null : new( mount.Data, shape.Mesh ), shape, node.RelativeTo( root ) * Size, true );
 		}
 
-		var clips = Clips( root, avatar.IsHuman );
+		var clips = Clips( root, avatar?.IsHuman == true );
 		foreach ( var (name, clip) in clips ) AddAnimation( builder, name, clip );
 		foreach ( var clip in mount.MoreClips( root ) )
 			if ( !clips.Any( c => c.Name == clip.Name ) ) AddAnimation( builder, clip.Name, clip );
@@ -180,7 +195,7 @@ internal sealed class CharacterBuilder( GameMount mount, ModelSource source )
 				BlendIndices = new( (byte)joints[skin.Bone0], (byte)joints[skin.Bone1], (byte)joints[skin.Bone2], (byte)joints[skin.Bone3] ),
 				BlendWeights = Weights( skin.Weights )
 			};
-			this.skin[joints[skin.Bone0]].Add( vertices[i].Position );
+			this.skin?[joints[skin.Bone0]].Add( vertices[i].Position );
 		}
 
 		var triangles = Geometry.Indices( mesh, part, places[0] );

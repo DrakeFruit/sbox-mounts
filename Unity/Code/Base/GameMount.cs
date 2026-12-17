@@ -32,15 +32,16 @@ public abstract class GameMount : BaseGameMount
 		Data = new( files.CreateSubSystem( DataFolder ) );
 		shaders = new( ReadShaders );
 		var index = ResourceIndex.Get( this, BundleFiles( files ).ToArray() );
+		ObjectRef Asset( ResourceIndex.Entry item ) => new( Data.File( item.File ), item.Id );
+
 		var used = new HashSet<string>( index.Count, StringComparer.OrdinalIgnoreCase );
 		resources.EnsureCapacity( index.Count );
 		foreach ( var entry in index )
 		{
-			var asset = new ObjectRef( Data.File( entry.File ), entry.Id );
+			var asset = Asset( entry );
 			if ( entry.Alias >= 0 )
 			{
-				var other = index[entry.Alias];
-				var original = ModelFor( new( Data.File( other.File ), other.Id ) );
+				var original = ModelFor( Asset( index[entry.Alias] ) );
 				resources[asset] = original;
 				OnModel( context, asset, entry.Name, entry.Parent, original );
 				continue;
@@ -53,7 +54,7 @@ public abstract class GameMount : BaseGameMount
 				Kind.Material => (ResourceType.Material, "materials", new MaterialLoader( asset )),
 				Kind.Sound => (ResourceType.Sound, "sounds", new SoundLoader( asset )),
 				Kind.Scene => (ResourceType.Scene, "maps", new MapLoader( asset.File, MapTitle( name ) )),
-				_ => (ResourceType.Model, entry.Kind == Kind.Character ? "characters" : "models", new ModelLoader( asset, entry.Kind ))
+				_ => (ResourceType.Model, entry.Kind is Kind.Character or Kind.Rig ? "characters" : "models", new ModelLoader( asset, entry.Kind, entry.Rig < 0 ? default : Asset( index[entry.Rig] ) ))
 			};
 
 			string path = $"{folder}/{SafeName( name )}";
@@ -115,6 +116,8 @@ public abstract class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( SceneNode node ) => false;
 	internal virtual bool IsHidden( int layer ) => false;
 	internal virtual bool IsMarker( string material ) => false;
+	internal virtual bool GenerateRagdolls => false;
+	internal virtual void ConfigureBodies( ModelSource physics, List<PhysicsBodyBuilder> bodies ) { }
 	internal virtual bool IsPassable( SceneNode node ) => false;
 	internal virtual bool SkipPlacement( string model ) => false;
 	internal virtual void ConfigureSky( GameObject sky, RenderSettingsData settings ) { }

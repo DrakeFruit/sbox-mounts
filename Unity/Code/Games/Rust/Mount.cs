@@ -7,8 +7,53 @@ public sealed class Mount : GameMount
 	public override long? SteamAppId => 252490;
 	protected override string DataFolder => "RustClient_Data";
 
+	uint? solidLayers;
+
+	internal override bool IsPassable( SceneNode node )
+	{
+		// Deployment blockers, interaction volumes and trace-only colliders are not physical shapes.
+		solidLayers ??= Data.CollisionMask( "Player Movement", "Ragdoll", "World" );
+		return (solidLayers.Value & (1u << node.Layer)) == 0;
+	}
+
+	internal override string SurfaceName( string material ) => material switch
+	{
+		"Cloth" => "fabric",
+		"Glass_Small" => "glass",
+		"Metal" or "Wood" or "Glass" or "Flesh" or "Dirt" or "Grass" or "Water" or "Plastic" or "Rubber" or "Cardboard" => material.ToLowerInvariant(),
+		_ => "default"
+	};
+
+	// Rust's Ragdoll.SetUpPhysics applies these after deserializing the prefab.
+	internal override void ConfigureBodies( ModelSource physics, List<PhysicsBodyBuilder> bodies )
+	{
+		if ( !physics.Root.Components.Any( c => c.Class == ClassId.MonoBehaviour && ScriptData.Read( c ).Name is "Ragdoll" or "AnimalRagdoll" or "HorseRagdoll" ) ) return;
+		foreach ( var body in bodies )
+			body.SetMass( Math.Max( 1, body.Mass ) ).SetDamping( 1, 1 );
+
+		// The scientist's right shin copies the left capsule offset despite the mirrored
+		// skeleton. Keep its dimensions and distance from the knee, directed towards the foot.
+		foreach ( var (node, shape) in physics.Shapes )
+		{
+			if ( shape.Type != ClassId.CapsuleCollider || node.Body is null || node.Children.Length == 0 ) continue;
+			var center = shape.Center;
+			if ( MathF.Abs( center[shape.Axis] ) < shape.Height * 0.5f ) continue;
+
+			// Only correct a capsule entirely on the opposite side of the joint from every child.
+			var axis = Vector3.Zero;
+			axis[shape.Axis] = center[shape.Axis];
+			axis = Space.Direction( axis );
+			if ( node.Children.All( child => Vector3.Dot( axis, child.Local.Transform( Vector3.Zero ) ) < 0 ) )
+			{
+				center[shape.Axis] = -center[shape.Axis];
+				shape.Center = center;
+			}
+		}
+	}
+
 	internal override IEnumerable<string> BundleFiles( BaseFileSystem files )
 	{
+		solidLayers = null;
 		foreach ( var folder in new[] { "Bundles/shared", "Bundles/textures" } )
 		{
 			foreach ( var name in files.FindFile( folder, "*.bundle" ).Order( StringComparer.OrdinalIgnoreCase ) )

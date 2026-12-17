@@ -18,21 +18,21 @@ internal sealed class ModelSource
 	public readonly record struct Part( SceneNode Node, RendererData Renderer, ObjectRef Mesh );
 
 	public SceneNode Root { get; }
-	public bool IsCharacter { get; }
 
 	/// <summary>How large the root object is in the world. Its parts are relative to it without this.</summary>
 	public Vector3 Scale { get; }
 	public List<Part> Parts { get; } = [];
 	public List<(SceneNode Node, ColliderData Shape)> Shapes { get; } = [];
-	public float? Mass => Root.DynamicBody?.Mass;
+	public float? Mass => Root.Body?.Mass;
 
-	public ModelSource( GameMount mount, SceneNode root, bool ownMeshOnly = false )
+	public ModelSource( GameMount mount, SceneNode root, Kind kind )
 	{
 		Root = root;
-		IsCharacter = IsAnimated( root );
+		bool character = kind is Kind.Character or Kind.Rig;
+		bool ownMeshOnly = kind == Kind.Mesh;
 		Scale = ScaleOf( root );
 
-		foreach ( var node in ownMeshOnly ? [root] : IsCharacter ? root.Active() : Attached( root ) )
+		foreach ( var node in ownMeshOnly ? [root] : character ? root.Rig() : Attached( root ) )
 		{
 			Parts.AddRange( PartsOf( mount, node ).Where( p => !p.Renderer.IsBatched ) );
 			if ( mount.IsPassable( node ) ) continue;
@@ -57,12 +57,14 @@ internal sealed class ModelSource
 	// physics, skeletons and breakable pieces belong to the model loader.
 	public static IEnumerable<(SceneNode Node, Kind Kind, ModelKey Key)> Find( GameMount mount, SceneNode node, bool prefab )
 	{
-		bool animated = IsAnimated( node );
+		// A standalone physics rig often has a skinned mesh but no animation controller.
+		bool rig = prefab && node.Rig().Any( n => n.Body is not null && n.Components.Any( c => JointData.Is( c.Class ) ) );
+		bool animated = rig || IsAnimated( node );
 		bool separate = animated || node.DynamicBody is not null;
 		bool own = !node.Component( ClassId.MeshRenderer ).IsNull || !node.Component( ClassId.LODGroup ).IsNull;
 		if ( separate || prefab || own )
 		{
-			var nodes = (animated ? node.Active() : Attached( node )).ToArray();
+			var nodes = (animated ? node.Rig() : Attached( node )).ToArray();
 			var parts = new List<Part>();
 			var lower = new HashSet<ObjectRef>();
 			foreach ( var child in nodes )
@@ -78,11 +80,12 @@ internal sealed class ModelSource
 			if ( !whole ) parts.RemoveAll( p => p.Node != node );
 			if ( parts.Count > 0 )
 			{
-				var kind = animated ? Kind.Character : whole ? Kind.Model : Kind.Mesh;
-				var controller = animated ? AnimatorData.Read( node.Component( ClassId.Animator ) ).Controller : default;
+				var kind = rig ? Kind.Rig : animated ? Kind.Character : whole ? Kind.Model : Kind.Mesh;
+				var controller = animated && !rig ? AnimatorData.Read( node.Component( ClassId.Animator ) ).Controller : default;
 				var assets = new List<ObjectRef>();
 				var layout = new HashCode();
-				layout.Add( node.DynamicBody );
+				layout.Add( node.Body );
+				if ( rig ) layout.Add( node.Object ); // joint references belong to this hierarchy
 				foreach ( var part in parts )
 				{
 					if ( part.Node != node ) layout.Add( part.Node.RelativeTo( node ) );
@@ -93,7 +96,9 @@ internal sealed class ModelSource
 					foreach ( var component in child.Components )
 						if ( ColliderData.Is( component.Class ) )
 						{
+							layout.Add( child.Layer );
 							layout.Add( component.Class );
+							layout.AddBytes( component.Open().RemainingData[12..] ); // exclude the owner reference
 							if ( child != node ) layout.Add( child.RelativeTo( node ) );
 						}
 				yield return (node, kind, new( kind, controller, [.. assets], layout.ToHashCode() ));
@@ -121,7 +126,7 @@ internal sealed class ModelSource
 
 	static bool IsAnimated( SceneNode node ) =>
 		node.Component( ClassId.Animator ) is { IsNull: false } animator && !AnimatorData.Read( animator ).Avatar.IsNull
-		&& node.Active().Any( n => !n.Component( ClassId.SkinnedMeshRenderer ).IsNull );
+		&& node.Rig().Any( n => !n.Component( ClassId.SkinnedMeshRenderer ).IsNull );
 
 	/// <summary>This object and everything below it that doesn't move by itself.</summary>
 	public static IEnumerable<SceneNode> Attached( SceneNode node )

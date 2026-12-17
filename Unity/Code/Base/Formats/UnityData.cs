@@ -7,6 +7,24 @@ internal sealed class UnityData( BaseFileSystem root ) : IDisposable
 	readonly Dictionary<string, Stream> streams = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, (AssetBundle Bundle, AssetBundle.Entry Entry)> packed = new( StringComparer.OrdinalIgnoreCase );
 
+	/// <summary>Layers that collide with any of the named layers in the player's physics settings.</summary>
+	public uint CollisionMask( params string[] layers )
+	{
+		var managers = File( "globalgamemanagers" );
+		var tags = managers.All( ClassId.TagManager ).First().Open();
+		tags.SkipStrings();
+		var names = tags.Array( tags.String );
+		var physics = managers.All( ClassId.PhysicsManager ).First().Open();
+		physics.Skip( 60 ); // gravity, default material, solver and simulation settings
+		var masks = physics.Array( physics.UInt32 );
+		if ( names.Length != 32 || masks.Length != names.Length ) throw new InvalidDataException( "Invalid Unity collision matrix." );
+
+		uint result = 0;
+		for ( int i = 0; i < names.Length; i++ )
+			if ( layers.Contains( names[i] ) ) result |= masks[i];
+		return result;
+	}
+
 	public IEnumerable<string> AddBundle( BaseFileSystem storage, string path )
 	{
 		var source = storage.OpenRead( path );

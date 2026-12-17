@@ -14,6 +14,8 @@ internal sealed class SceneNode
 	public ObjectRef[] Components { get; }
 	public SceneNode Parent { get; }
 
+	public BodyData? Body { get; }
+
 	// Only a non-kinematic body splits a prop from its parent.
 	public BodyData? DynamicBody { get; }
 	public SceneNode[] Children => field ??= ReadChildren();
@@ -36,11 +38,11 @@ internal sealed class SceneNode
 		{
 			var physics = body.Open();
 			physics.Skip( 12 ); // owner
-			var settings = new BodyData( physics.Single(), physics.Single(), physics.Single() );
+			Body = new BodyData( physics.Single(), physics.Single(), physics.Single() );
 			if ( body.File.Fields.HasLayerOverrides( ClassId.Rigidbody ) )
 				physics.Skip( 40 + 8 + 2 ); // centre of mass, inertia, layers and automatic calculation flags
 			physics.Skip( 1 ); // gravity
-			if ( !physics.Bool() ) DynamicBody = settings;
+			if ( !physics.Bool() ) DynamicBody = Body;
 		}
 	}
 
@@ -99,12 +101,19 @@ internal sealed class SceneNode
 		return matrix;
 	}
 
-	public IEnumerable<SceneNode> Active()
+	// A prefab can wrap the character. Its first animator owns the skeleton.
+	public IEnumerable<SceneNode> Rig() => Active( singleRig: !Component( ClassId.Animator ).IsNull );
+
+	public IEnumerable<SceneNode> Active( bool singleRig = false )
 	{
 		yield return this;
 		foreach ( var child in Children )
-			if ( child.IsActive )
-				foreach ( var node in child.Active() ) yield return node;
+		{
+			if ( !child.IsActive ) continue;
+			// A held item can have its own skeleton and animation controller.
+			if ( singleRig && child.Component( ClassId.Animator ) is { IsNull: false } animator && !AnimatorData.Read( animator ).Avatar.IsNull ) continue;
+			foreach ( var node in child.Active( singleRig ) ) yield return node;
+		}
 	}
 
 	public ObjectRef Component( ClassId type )

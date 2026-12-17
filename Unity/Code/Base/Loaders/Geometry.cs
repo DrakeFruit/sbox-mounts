@@ -99,6 +99,14 @@ internal static class Geometry
 		switch ( shape.Type )
 		{
 			case ClassId.BoxCollider:
+				if ( matrix.TryDecompose( out var box ) )
+				{
+					var extents = Space.Size( shape.Size ) * box.Scale.Abs() * (Space.Scale * 0.5f);
+					if ( extents.x > 0 && extents.y > 0 && extents.z > 0 )
+						body.AddBox( extents, new Transform( Place( shape.Center ), box.Rotation ) );
+					break;
+				}
+				// A sheared box needs the original transformed corners.
 				var corners = new Vector3[8];
 				for ( int i = 0; i < 8; i++ )
 					corners[i] = Place( shape.Center + shape.Size * new Vector3( (i & 1) - 0.5f, (i >> 1 & 1) - 0.5f, (i >> 2) - 0.5f ) );

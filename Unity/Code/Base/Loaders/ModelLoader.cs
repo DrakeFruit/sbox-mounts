@@ -3,9 +3,9 @@ using Sandbox.ModelEditor.Nodes;
 
 namespace Unity;
 
-internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind ) : ResourceLoader<GameMount>
+internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind, ObjectRef rig ) : ResourceLoader<GameMount>
 {
-	public bool IsCharacter => kind == ResourceIndex.Kind.Character;
+	public bool IsCharacter => kind is ResourceIndex.Kind.Character or ResourceIndex.Kind.Rig;
 	public Vector3 Scale { get; private set; }
 	readonly record struct Piece( ObjectRef Object, ResourceIndex.Kind Kind, Matrix4x4 Place );
 	Piece[] pieces;
@@ -24,9 +24,14 @@ internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind ) : 
 
 	protected override object Load()
 	{
-		var source = new ModelSource( Host, SceneNode.Read( asset ), kind == ResourceIndex.Kind.Mesh );
+		var source = new ModelSource( Host, SceneNode.Read( asset ), kind );
 		Scale = source.Scale;
-		if ( source.IsCharacter ) return new CharacterBuilder( Host, source ).Build( Path );
+		if ( IsCharacter )
+		{
+			var physics = kind == ResourceIndex.Kind.Rig ? source : null;
+			if ( !rig.IsNull ) physics = new( Host, SceneNode.Read( rig ), ResourceIndex.Kind.Rig );
+			return new CharacterBuilder( Host, source ).Build( Path, physics );
+		}
 
 		var size = ScaleMatrix( Scale );
 		return new PropBuilder( Host, source ).Build( Path, size, Pieces( source.Root ).Length );
@@ -47,7 +52,7 @@ internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind ) : 
 
 	sealed class PieceLoader( ObjectRef obj, ResourceIndex.Kind kind, Matrix4x4 place ) : ResourceLoader<GameMount>
 	{
-		protected override object Load() => new PropBuilder( Host, new( Host, SceneNode.Read( obj ), kind == ResourceIndex.Kind.Mesh ) ).Build( Path, place, 0 );
+		protected override object Load() => new PropBuilder( Host, new( Host, SceneNode.Read( obj ), kind ) ).Build( Path, place, 0 );
 	}
 }
 
@@ -92,9 +97,10 @@ file sealed class PropBuilder( GameMount mount, ModelSource source )
 		{
 			var material = source.Shapes.Select( s => s.Shape.Surface ).FirstOrDefault( s => s is not null );
 			var body = builder.AddBody( source.Mass ?? 0, Surface.FindByName( mount.SurfaceName( material ) ) );
-			if ( root.DynamicBody is { } settings ) body.SetDamping( settings.LinearDamping, settings.AngularDamping );
+			if ( root.Body is { } settings ) body.SetDamping( settings.LinearDamping, settings.AngularDamping );
+			// A prop can move even when its source prefab was static. Triangle meshes are for level geometry.
 			foreach ( var (node, shape) in source.Shapes )
-				Geometry.AddShape( body, Mesh( shape.Mesh ), shape, node.RelativeTo( root ) * size, source.Mass is not null );
+				Geometry.AddShape( body, Mesh( shape.Mesh ), shape, node.RelativeTo( root ) * size, isDynamic: true );
 		}
 		if ( pieces > 0 )
 		{

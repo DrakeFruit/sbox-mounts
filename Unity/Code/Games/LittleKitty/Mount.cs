@@ -117,6 +117,8 @@ public sealed class Mount : GameMount
 		"TrainTracks_Part_B/Rotated Box Collider", "HumanOnGround", "Talker", "CameraLook"
 	];
 
+	internal override bool GenerateRagdolls => true;
+
 	internal override bool IsPassable( SceneNode node ) => (Layer)node.Layer is Layer.OnlyCollideCat or Layer.AnimalNpc or Layer.Triggers or Layer.Animal
 		or Layer.NavBlock or Layer.CatBones or Layer.PhotoModeUI or Layer.EditorOnly || Blockers.Any( node.ToString().Contains );
 

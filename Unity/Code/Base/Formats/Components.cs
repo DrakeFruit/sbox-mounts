@@ -27,7 +27,7 @@ internal sealed class RendererData
 		byte shadows = reader.Byte();
 		CastsShadows = shadows != 0;
 		ShadowsOnly = shadows == 3;
-		reader.Skip( 10 + 8 + 4 + 32 ); // flags, layer, lightmap index and placement
+		reader.Skip( self.File.Fields.RendererFlags( self.Class ) - 2 + 8 + 4 + 32 ); // flags, layer, lightmap index and placement
 		Materials = reader.References();
 		FirstSubMesh = reader.UInt16();
 		SubMeshCount = reader.UInt16();
@@ -35,6 +35,7 @@ internal sealed class RendererData
 		if ( self.Class != ClassId.SkinnedMeshRenderer ) return;
 
 		reader.Skip( 24 + 8 + 8 ); // probe overrides, sorting, quality, flags
+		if ( self.File.Fields.HasMaskInteraction ) reader.Skip( 4 );
 		SkinnedMesh = reader.Reference();
 		bones = reader;
 	}
@@ -64,7 +65,10 @@ internal sealed class ColliderData
 		reader.Skip( 12 );
 		var material = reader.Reference();
 		Surface = material.IsNull ? null : material.Name;
+		bool layers = self.File.Fields.HasLayerOverrides( Type );
+		if ( layers ) reader.Skip( 12 ); // include, exclude, priority
 		bool trigger = reader.Bool();
+		if ( layers ) reader.Align(); // provides contacts
 		IsSolid = reader.Bool() && !trigger;
 		reader.Align();
 		switch ( Type )

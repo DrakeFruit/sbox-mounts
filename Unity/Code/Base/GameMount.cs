@@ -31,7 +31,7 @@ public abstract class GameMount : BaseGameMount
 	{
 		Data = new( files.CreateSubSystem( DataFolder ) );
 		shaders = new( ReadShaders );
-		var index = ResourceIndex.Get( this );
+		var index = ResourceIndex.Get( this, BundleFiles( files ).ToArray() );
 		var used = new HashSet<string>( index.Count, StringComparer.OrdinalIgnoreCase );
 		resources.EnsureCapacity( index.Count );
 		foreach ( var entry in index )
@@ -76,6 +76,7 @@ public abstract class GameMount : BaseGameMount
 	static string SafeName( string name )
 	{
 		name = name.Trim();
+		if ( name.EndsWith( ".prefab", StringComparison.OrdinalIgnoreCase ) ) name = Path.GetFileNameWithoutExtension( name );
 		if ( name.Length == 0 ) return "unnamed";
 		char[] chars = null;
 		for ( int i = 0; i < name.Length; i++ )
@@ -104,6 +105,8 @@ public abstract class GameMount : BaseGameMount
 	internal string ShaderName( ObjectRef shader ) => shaders.Value.GetValueOrDefault( shader, "" );
 	internal Texture LoadTexture( ObjectRef texture ) => PathOf( texture ) is { } path ? Texture.Load( path ) : null;
 	internal Material LoadMaterial( ObjectRef material ) => PathOf( material ) is { } path ? Material.Load( path ) : null;
+	internal virtual IEnumerable<string> BundleFiles( BaseFileSystem files ) => [];
+	internal virtual bool IsModel( string name ) => true;
 	internal virtual bool IsMap( string scene ) => true;
 	internal virtual string MapTitle( string scene ) => scene;
 	internal virtual void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader ) { }

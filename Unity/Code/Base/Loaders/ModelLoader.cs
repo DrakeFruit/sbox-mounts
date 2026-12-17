@@ -92,6 +92,7 @@ file sealed class PropBuilder( GameMount mount, ModelSource source )
 		{
 			var material = source.Shapes.Select( s => s.Shape.Surface ).FirstOrDefault( s => s is not null );
 			var body = builder.AddBody( source.Mass ?? 0, Surface.FindByName( mount.SurfaceName( material ) ) );
+			if ( root.DynamicBody is { } settings ) body.SetDamping( settings.LinearDamping, settings.AngularDamping );
 			foreach ( var (node, shape) in source.Shapes )
 				Geometry.AddShape( body, Mesh( shape.Mesh ), shape, node.RelativeTo( root ) * size, source.Mass is not null );
 		}

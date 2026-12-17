@@ -24,19 +24,13 @@ internal sealed class ModelSource
 	public Vector3 Scale { get; }
 	public List<Part> Parts { get; } = [];
 	public List<(SceneNode Node, ColliderData Shape)> Shapes { get; } = [];
-	public float? Mass { get; }
+	public float? Mass => Root.DynamicBody?.Mass;
 
 	public ModelSource( GameMount mount, SceneNode root, bool ownMeshOnly = false )
 	{
 		Root = root;
 		IsCharacter = IsAnimated( root );
 		Scale = ScaleOf( root );
-		if ( !root.DynamicBody.IsNull )
-		{
-			var body = root.DynamicBody.Open();
-			body.Skip( 12 );
-			Mass = body.Single();
-		}
 
 		foreach ( var node in ownMeshOnly ? [root] : IsCharacter ? root.Active() : Attached( root ) )
 		{
@@ -64,7 +58,7 @@ internal sealed class ModelSource
 	public static IEnumerable<(SceneNode Node, Kind Kind, ModelKey Key)> Find( GameMount mount, SceneNode node, bool prefab )
 	{
 		bool animated = IsAnimated( node );
-		bool separate = animated || !node.DynamicBody.IsNull;
+		bool separate = animated || node.DynamicBody is not null;
 		bool own = !node.Component( ClassId.MeshRenderer ).IsNull || !node.Component( ClassId.LODGroup ).IsNull;
 		if ( separate || prefab || own )
 		{
@@ -88,7 +82,7 @@ internal sealed class ModelSource
 				var controller = animated ? AnimatorData.Read( node.Component( ClassId.Animator ) ).Controller : default;
 				var assets = new List<ObjectRef>();
 				var layout = new HashCode();
-				layout.Add( separate );
+				layout.Add( node.DynamicBody );
 				foreach ( var part in parts )
 				{
 					if ( part.Node != node ) layout.Add( part.Node.RelativeTo( node ) );
@@ -121,7 +115,7 @@ internal sealed class ModelSource
 	}
 
 	/// <summary>Objects that move by themselves: characters and physics props.</summary>
-	public static bool IsSeparate( SceneNode node ) => IsAnimated( node ) || !node.DynamicBody.IsNull;
+	public static bool IsSeparate( SceneNode node ) => IsAnimated( node ) || node.DynamicBody is not null;
 
 	static bool IsRenderer( ObjectRef component ) => component.Class is ClassId.MeshRenderer or ClassId.SkinnedMeshRenderer;
 

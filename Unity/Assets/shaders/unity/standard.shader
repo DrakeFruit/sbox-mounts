@@ -19,6 +19,10 @@ public struct Standard : ISurface
 
 	[Srgb, TextureAttribute( "RepresentativeTexture" )] Texture2D Color;
 	Texture2D Normal;
+	Texture2D GlossMap;
+	Texture2D OcclusionMap;
+	bool UseGlossMap;
+	float OcclusionStrength;
 	[Srgb] Texture2D Emission;
 
 	float4 TexCoordTransform = float4( 1, 1, 0, 0 );
@@ -63,6 +67,14 @@ public struct Standard : ISurface
 		o.AlphaTestReference = AlphaTestReference;
 		o.Metalness = Unlit ? 0 : Metalness;
 		o.Roughness = Roughness;
+		if ( UseGlossMap )
+		{
+			float4 gloss = i.Sample( GlossMap, uv );
+			o.Metalness *= gloss.r;
+			o.Roughness = 1 - (1 - Roughness) * gloss.a;
+		}
+		if ( OcclusionStrength != 0 )
+			o.AmbientOcclusion = lerp( 1.0, i.Sample( OcclusionMap, uv ).g, OcclusionStrength );
 		o.Emission = i.Sample( Emission, uv ).rgb * EmissionColor;
 		o.Unlit = Unlit;
 		o.Additive = Additive;

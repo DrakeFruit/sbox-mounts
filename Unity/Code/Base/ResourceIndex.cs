@@ -6,12 +6,18 @@ internal static class ResourceIndex
 	internal readonly record struct Entry( string File, long Id, Kind Kind, string Name, string Parent = null, int Alias = -1 );
 
 	// Unity assigns a new GUID to each player build. Object IDs and external references belong to that build.
-	public static List<Entry> Get( GameMount mount )
+	public static List<Entry> Get( GameMount mount, string[] bundles )
 	{
 		var managers = mount.Data.File( "globalgamemanagers" );
 		var settings = managers.All( ClassId.PlayerSettings ).First();
 		var guid = Convert.ToHexString( managers.Open( settings.Id, 16 ).Take( 16 ) );
-		var key = $"unity:{mount.Ident}:v7:{guid}";
+		var key = $"unity:{mount.Ident}:v8:{guid}";
+		if ( bundles.Length > 0 )
+		{
+			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );
+			var bytes = System.Text.Encoding.UTF8.GetBytes( string.Join( "\n", names ) );
+			key += ":" + Convert.ToHexString( System.Security.Cryptography.SHA256.HashData( bytes ) );
+		}
 		try
 		{
 			if ( FileSystem.Cache.TryGet( key, out var bytes ) )
@@ -39,7 +45,7 @@ internal static class ResourceIndex
 			Log.Trace( e.Message );
 		}
 
-		var entries = Discover( mount, managers );
+		var entries = Discover( mount, managers, bundles );
 		try
 		{
 			using var stream = new MemoryStream();
@@ -63,14 +69,14 @@ internal static class ResourceIndex
 		return entries;
 	}
 
-	static List<Entry> Discover( GameMount mount, SerializedFile managers )
+	static List<Entry> Discover( GameMount mount, SerializedFile managers, string[] bundles )
 	{
 		var settings = managers.All( ClassId.BuildSettings ).First().Open();
 		var scenes = settings.Array( settings.String );
 		var entries = new List<Entry>();
 		var models = new Dictionary<ModelKey, int>();
 		var triangles = new Dictionary<ObjectRef, bool>();
-		string[] files = ["globalgamemanagers.assets", "resources.assets", .. scenes.Select( ( _, i ) => $"sharedassets{i}.assets" )];
+		string[] files = ["globalgamemanagers.assets", "resources.assets", .. scenes.Select( ( _, i ) => $"sharedassets{i}.assets" ), .. bundles];
 		foreach ( var path in files )
 		{
 			if ( mount.Data.File( path ) is not { } file ) continue;
@@ -90,7 +96,7 @@ internal static class ResourceIndex
 				if ( kind == Kind.Sound && !AudioData.IsPcm( header ) ) continue;
 				if ( kind == Kind.Texture )
 				{
-					header.Skip( 16 );
+					header.Skip( file.Fields.TextureFlags( info.Class ) + 8 ); // flags, width and height
 					if ( header.Int32() == 0 ) continue; // empty runtime font atlas
 				}
 				if ( kind == Kind.Material && mount.IsMarker( name ) ) mount.Markers.Add( new( file, id ) );
@@ -121,7 +127,7 @@ internal static class ResourceIndex
 			using var scan = file.Scan();
 			foreach ( var root in SceneNode.Roots( file ) )
 			{
-				if ( !prefab && !root.IsActive ) continue;
+				if ( !mount.IsModel( root.Name ) || (!prefab && !root.IsActive) ) continue;
 				foreach ( var (node, kind, key) in ModelSource.Find( mount, root, prefab ) )
 				{
 					int alias = models.GetValueOrDefault( key, -1 );

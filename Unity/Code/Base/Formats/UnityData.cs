@@ -1,22 +1,34 @@
 namespace Unity;
 
-/// <summary>Files are relative to the game's data directory. Keep handles only for files we actually use.</summary>
+/// <summary>The player's loose files and the files inside its bundles share one reference table.</summary>
 internal sealed class UnityData( BaseFileSystem root ) : IDisposable
 {
 	readonly Dictionary<string, SerializedFile> files = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, Stream> streams = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, (AssetBundle Bundle, AssetBundle.Entry Entry)> packed = new( StringComparer.OrdinalIgnoreCase );
+
+	public IEnumerable<string> AddBundle( BaseFileSystem storage, string path )
+	{
+		var source = storage.OpenRead( path );
+		streams.Add( path, source );
+		var bundle = new AssetBundle( source );
+		foreach ( var entry in bundle.Files )
+			packed.Add( entry.Name, (bundle, entry) );
+		return bundle.Files.Where( entry => entry.Serialized ).Select( entry => entry.Name );
+	}
 
 	public SerializedFile File( string path )
 	{
+		if ( path.StartsWith( "archive:/", StringComparison.OrdinalIgnoreCase ) ) path = Path.GetFileName( path );
 		if ( path.StartsWith( "Library/", StringComparison.OrdinalIgnoreCase ) ) path = $"Resources/{path[8..]}";
 		lock ( files )
 		{
 			if ( files.TryGetValue( path, out var file ) ) return file;
-			return files[path] = root.FileExists( path ) ? new( this, path ) : null;
+			return files[path] = packed.ContainsKey( path ) || root.FileExists( path ) ? new( this, path ) : null;
 		}
 	}
 
-	public Stream Open( string path )
+	Stream Open( string path )
 	{
 		lock ( streams )
 		{
@@ -26,18 +38,28 @@ internal sealed class UnityData( BaseFileSystem root ) : IDisposable
 		}
 	}
 
-	public byte[] Read( string path, long offset, int size )
+	public long Length( string path ) => packed.TryGetValue( path, out var file ) ? file.Entry.Size : Open( path ).Length;
+
+	public byte[] Read( string resource, long offset, int size ) => ReadFile( Path.GetFileName( resource ), offset, size );
+
+	public byte[] ReadFile( string path, long offset, int size )
 	{
-		var stream = Open( Path.GetFileName( path ) );
-		lock ( stream )
+		if ( offset < 0 || size < 0 || offset > Length( path ) - size )
+			throw new InvalidDataException( $"Invalid range in {path}." );
+
+		var data = new byte[size];
+		if ( packed.TryGetValue( path, out var file ) )
+			file.Bundle.Read( file.Entry.Offset + offset, data );
+		else
 		{
-			if ( offset < 0 || size < 0 || offset > stream.Length - size )
-				throw new InvalidDataException( $"Invalid range in {path}." );
-			var bytes = new byte[size];
-			stream.Position = offset;
-			stream.ReadExactly( bytes );
-			return bytes;
+			var stream = Open( path );
+			lock ( stream )
+			{
+				stream.Position = offset;
+				stream.ReadExactly( data );
+			}
 		}
+		return data;
 	}
 
 	public void Dispose()

@@ -2,6 +2,8 @@ using System.Numerics;
 
 namespace Unity;
 
+internal readonly record struct BodyData( float Mass, float LinearDamping, float AngularDamping );
+
 /// <summary>Follow transform references within a single hierarchy. A prop never needs the rest of its level.</summary>
 internal sealed class SceneNode
 {
@@ -13,7 +15,7 @@ internal sealed class SceneNode
 	public SceneNode Parent { get; }
 
 	// Only a non-kinematic body splits a prop from its parent.
-	public ObjectRef DynamicBody { get; }
+	public BodyData? DynamicBody { get; }
 	public SceneNode[] Children => field ??= ReadChildren();
 	Matrix4x4? world;
 	public Matrix4x4 World => world ??= Parent is null ? Local : Local * Parent.World;
@@ -33,8 +35,12 @@ internal sealed class SceneNode
 		if ( Component( ClassId.Rigidbody ) is { IsNull: false } body )
 		{
 			var physics = body.Open();
-			physics.Skip( 25 ); // owner, mass, drag and gravity
-			if ( !physics.Bool() ) DynamicBody = body;
+			physics.Skip( 12 ); // owner
+			var settings = new BodyData( physics.Single(), physics.Single(), physics.Single() );
+			if ( body.File.Fields.HasLayerOverrides( ClassId.Rigidbody ) )
+				physics.Skip( 40 + 8 + 2 ); // centre of mass, inertia, layers and automatic calculation flags
+			physics.Skip( 1 ); // gravity
+			if ( !physics.Bool() ) DynamicBody = settings;
 		}
 	}
 

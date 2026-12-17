@@ -35,13 +35,19 @@ internal sealed class TextureData
 	{
 		var reader = asset.Open();
 		Name = reader.String();
-		reader.Skip( 8 ); // fallback format, flags
+		reader.Skip( asset.File.Fields.TextureFlags( asset.Class ) );
 		Width = reader.Int32();
 		Height = reader.Int32();
 		reader.Skip( 8 ); // image size, stripped mips
 		var format = (TextureFormat)reader.Int32();
 		Mips = reader.Int32();
-		reader.Skip( 8 ); // flags, streaming priority
+		reader.Skip( 4 ); // flags
+		if ( asset.File.Fields.HasMipGroup( asset.Class ) )
+		{
+			reader.SkipBytes(); // mipmap limit group
+			reader.Skip( 4 ); // streaming flag
+		}
+		reader.Skip( 4 ); // streaming priority
 		Faces = reader.Int32();
 		reader.Skip( 4 + 24 + 4 ); // dimension, sampler settings, lightmap format
 		reader.Skip( 4 ); // color space is selected by the material sampler

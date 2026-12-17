@@ -53,33 +53,30 @@ internal sealed class SerializedFile( UnityData game, string name )
 	internal readonly record struct ObjectInfo( long Offset, int Size, ClassId Class );
 
 	public string Name => name;
-	readonly Lazy<Directory> directory = new( () => new( game.Open( name ) ) );
+	readonly Lazy<Directory> directory = new( () => new( game, name ) );
 	public Dictionary<long, ObjectInfo> Objects => directory.Value.Objects;
 
-	// Unity 2022, little-endian serialized file format 22. The directory precedes all object data.
+	// Serialized file version 22 is shared by several Unity releases. Component layouts can still differ.
 	sealed class Directory
 	{
 		public readonly Dictionary<long, ObjectInfo> Objects;
 		public readonly string[] Externals;
-		public readonly Stream Stream;
+		public readonly Layout Layout;
 		public readonly Dictionary<ClassId, (long Offset, int Length)> Ranges = [];
 
-		public Directory( Stream stream )
+		public Directory( UnityData game, string name )
 		{
-			Stream = stream;
-			Span<byte> header = stackalloc byte[48];
-			stream.ReadExactly( header );
+			var header = game.ReadFile( name, 0, 48 ).AsSpan();
 			if ( BinaryPrimitives.ReadInt32BigEndian( header[8..] ) != 22 || header[16] != 0 )
-				throw new NotSupportedException( "Expected a little-endian Unity 22 serialized file." );
+				throw new NotSupportedException( "Expected a little-endian Unity serialized file (format 22)." );
 			int size = BinaryPrimitives.ReadInt32BigEndian( header[20..] );
 			long start = BinaryPrimitives.ReadInt64BigEndian( header[32..] );
-			long fileSize = stream.Length;
+			long fileSize = game.Length( name );
 			if ( size < 0 || size > start - header.Length || start > fileSize )
 				throw new InvalidDataException( "Invalid Unity file directory." );
-			var data = new byte[size];
-			stream.ReadExactly( data );
+			var data = game.ReadFile( name, header.Length, size );
 			var reader = new ObjectReader( null, data, 0, size );
-			reader.CString();
+			Layout = new( reader.CString() );
 			reader.Skip( 4 ); // platform
 			bool trees = reader.Bool();
 			var classes = new ClassId[reader.Count( 23 )];
@@ -88,7 +85,7 @@ internal sealed class SerializedFile( UnityData game, string name )
 				classes[i] = (ClassId)reader.Int32();
 				reader.Skip( classes[i] == ClassId.MonoBehaviour ? 35 : 19 ); // flags, optional script id, type hash
 				if ( !trees ) continue;
-				reader.Skip( checked(reader.Int32() * 32 + reader.Int32()) );
+				Layout.ReadTree( classes[i], reader );
 				reader.SkipArray( 4 );
 			}
 
@@ -127,6 +124,8 @@ internal sealed class SerializedFile( UnityData game, string name )
 			}
 		}
 	}
+
+	public Layout Fields => directory.Value.Layout;
 
 	public IEnumerable<ObjectRef> All( ClassId type )
 	{
@@ -167,7 +166,7 @@ internal sealed class SerializedFile( UnityData game, string name )
 
 	public IDisposable Scan()
 	{
-		lock ( directory.Value.Stream ) links = [];
+		lock ( directory.Value ) links = [];
 		return new ScanScope( this );
 	}
 
@@ -175,31 +174,26 @@ internal sealed class SerializedFile( UnityData game, string name )
 	{
 		public void Dispose()
 		{
-			lock ( file.directory.Value.Stream ) file.links = null;
+			lock ( file.directory.Value ) file.links = null;
 		}
 	}
 
 	public ObjectReader Open( long id, int limit = int.MaxValue )
 	{
 		var info = Objects[id];
-		var stream = directory.Value.Stream;
-		lock ( stream )
+		lock ( directory.Value )
 		{
 			if ( links is not null && directory.Value.Ranges.TryGetValue( info.Class, out var range )
 				&& info.Offset >= range.Offset && info.Offset + info.Size <= range.Offset + range.Length )
 			{
 				if ( !links.TryGetValue( info.Class, out var block ) )
 				{
-					stream.Position = range.Offset;
-					block = new byte[range.Length];
-					stream.ReadExactly( block );
+					block = game.ReadFile( name, range.Offset, range.Length );
 					links.Add( info.Class, block );
 				}
 				return new( this, block, (int)(info.Offset - range.Offset), info.Size );
 			}
-			var data = new byte[Math.Min( info.Size, limit )];
-			stream.Position = info.Offset;
-			stream.ReadExactly( data );
+			var data = game.ReadFile( name, info.Offset, Math.Min( info.Size, limit ) );
 			return new( this, data, 0, data.Length );
 		}
 	}

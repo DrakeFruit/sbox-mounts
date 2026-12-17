@@ -86,6 +86,7 @@ internal sealed class MeshData
 		uint uvInfo = reader.UInt32();
 
 		reader.Skip( 24 + 4 ); // bounds, usage
+		if ( asset.File.Fields.HasCookingOptions ) reader.Skip( 4 );
 		reader.SkipBytes(); // cooked convex collision
 		reader.SkipBytes(); // cooked triangle collision
 		reader.Skip( 8 ); // metrics

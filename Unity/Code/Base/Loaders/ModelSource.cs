@@ -57,11 +57,13 @@ internal sealed class ModelSource
 	// physics, skeletons and breakable pieces belong to the model loader.
 	public static IEnumerable<(SceneNode Node, Kind Kind, ModelKey Key)> Find( GameMount mount, SceneNode node, bool prefab )
 	{
-		// A standalone physics rig often has a skinned mesh but no animation controller.
-		bool rig = prefab && node.Rig().Any( n => n.Body is not null && n.Components.Any( c => JointData.Is( c.Class ) ) );
+		bool own = !node.Component( ClassId.MeshRenderer ).IsNull || !node.Component( ClassId.LODGroup ).IsNull;
+		// A scene container can contain jointed props. Only look for a rig on a prefab
+		// that has geometry or physics of its own.
+		bool rig = prefab && (own || node.Body is not null || node.Components.Any( c => ColliderData.Is( c.Class ) ))
+			&& node.Rig().Any( n => n.Body is not null && n.Components.Any( c => JointData.Is( c.Class ) ) );
 		bool animated = rig || IsAnimated( node );
 		bool separate = animated || node.DynamicBody is not null;
-		bool own = !node.Component( ClassId.MeshRenderer ).IsNull || !node.Component( ClassId.LODGroup ).IsNull;
 		if ( separate || prefab || own )
 		{
 			var nodes = (animated ? node.Rig() : Attached( node )).ToArray();

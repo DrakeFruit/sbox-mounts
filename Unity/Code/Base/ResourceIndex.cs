@@ -11,7 +11,7 @@ internal static class ResourceIndex
 		var managers = mount.Data.File( "globalgamemanagers" );
 		var settings = managers.All( ClassId.PlayerSettings ).First();
 		var guid = Convert.ToHexString( managers.Open( settings.Id, 16 ).Take( 16 ) );
-		var key = $"unity:{mount.Ident}:v13:{guid}";
+		var key = $"unity:{mount.Ident}:v14:{guid}";
 		if ( bundles.Length > 0 )
 		{
 			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );

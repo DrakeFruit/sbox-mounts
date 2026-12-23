@@ -86,6 +86,12 @@ internal static class BonelabRuntimeShader
 		body = body.Replace( "input.sv_position0", "i.ScreenPosition" );
 		body = RewriteTextureCalls( body, textureBindings );
 		body = RewriteConstants( body );
+		// Guard box-projection divisions; a zero component otherwise yields NaN near grazing angles.
+		body = Regex.Replace( body, @"(?m)^(\s*r\d+\.xyz)\s*=\s*(r\d+\.xyz)\s*/\s*(r\d+\.xyz);",
+			"$1 = $2 / (abs($3) < 1e-6 ? float3(1e-6, 1e-6, 1e-6) : $3);" );
+		// Unity's probe/SH lighting inputs are unavailable here and can become non-finite,
+		// poisoning the valid cubemap emission. Keep the holowall's emission contribution.
+		body = Regex.Replace( body, @"r0\.xyz = r0\.xyz \+ r1\.xyz;", "r0.xyz = r1.xyz;" );
 
 		var fields = new StringBuilder();
 		foreach ( var property in data.TextureProperties() )

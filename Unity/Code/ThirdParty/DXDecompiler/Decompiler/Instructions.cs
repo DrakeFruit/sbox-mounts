@@ -404,7 +404,7 @@ namespace DXDecompiler.Decompiler
 					}
 				case OpcodeType.Rsq:
 					{
-						CallHelper("normalize", token, 0, 1);
+						CallHelper("rsqrt", token, 0, 1);
 						break;
 					}
 				case OpcodeType.Exp:

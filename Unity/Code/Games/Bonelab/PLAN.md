@@ -305,9 +305,12 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   - The runtime path covers the `holographicwall*` family; other custom shaders still use
     the generic standard material, and failed local recompiles fall back to that material.
   - Decompiler compatibility fixes are kept in `Code/ThirdParty/DXDecompiler`: missing
-    RDEF/null guards, operand modifiers (negation/abs), simplified enum descriptions, and
-    sandbox-safe numeric unions. License/notice: `Code/ThirdParty/DXDecompiler/LICENSE`,
-    `Unity/ThirdPartyNotices.txt`.
+    RDEF/null guards, operand modifiers (negation/abs), `rsq` emitted as `rsqrt` instead
+    of `normalize`, simplified enum descriptions, and sandbox-safe numeric unions.
+    License/notice: `Code/ThirdParty/DXDecompiler/LICENSE`, `Unity/ThirdPartyNotices.txt`.
+  - The holowall surface keeps the emission cubemap × panel-mask contribution and
+    guards box-projection divisions. Unity's unavailable probe/SH lighting inputs can
+    become non-finite and poison the emission (black patterned strips at grazing angles).
   - `skycubemap` materials (`Skybox_baking`, haze skyboxes) become real
     `shaders/unity/sky.shader` materials so `SkyBox2D` accepts them (it rejects other
     shaders and falls back to the default day sky).

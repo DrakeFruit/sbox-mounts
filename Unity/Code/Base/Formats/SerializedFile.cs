@@ -38,6 +38,7 @@ internal enum ClassId
 	LODGroup = 205,
 	ReflectionProbe = 215,
 	Terrain = 218,
+	LightmapSettings = 157,
 	TerrainLayer = 1953259897
 }
 

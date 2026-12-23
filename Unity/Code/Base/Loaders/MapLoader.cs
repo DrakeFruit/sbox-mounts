@@ -17,7 +17,10 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 	}
 
 	readonly Dictionary<ObjectRef, MeshData> meshes = [];
-	readonly Dictionary<(ObjectRef Mesh, int Surface), StaticGeometry.Part> parts = [];
+	readonly Dictionary<(ObjectRef Mesh, int Surface, ObjectRef Lightmap, Vector4 Tiling), StaticGeometry.Part> parts = [];
+	readonly Dictionary<SerializedFile, LightmapSettingsData> lightmapSettings = [];
+	readonly Dictionary<ObjectRef, Texture> lightmapTextures = [];
+	readonly Dictionary<(Material Material, ObjectRef Lightmap), Material> lightmapMaterials = [];
 	readonly Dictionary<ObjectRef, GameObject> bodies = [];
 	readonly Dictionary<ObjectRef, GameObject> anchors = [];
 	readonly Dictionary<ObjectRef, Matrix4x4> batches = [];
@@ -60,6 +63,9 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 			foreach ( var scan in scans ) scan?.Dispose();
 			meshes.Clear();
 			parts.Clear();
+			lightmapSettings.Clear();
+			lightmapTextures.Clear();
+			lightmapMaterials.Clear();
 			bodies.Clear();
 			anchors.Clear();
 			batches.Clear();
@@ -213,18 +219,77 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 			if ( renderer.IsBatched && !batches.TryGetValue( renderer.BatchRoot, out matrix ) )
 				batches[renderer.BatchRoot] = matrix = renderer.BatchRoot.IsNull ? Matrix4x4.Identity : SceneNode.Read( renderer.BatchRoot.Open().Reference() ).World;
 			var mesh = Mesh( part.Mesh );
+
+			ObjectRef lightmap = default;
+			Vector4 lightmapTiling = default;
+			Texture lightmapTexture = null;
+			if ( mesh.TexCoords1 is not null && TryGetLightmap( renderer, out var reference ) )
+			{
+				lightmapTexture = LoadLightmap( reference.Color );
+				if ( lightmapTexture is not null )
+				{
+					lightmap = reference.Color;
+					lightmapTiling = renderer.LightmapTilingOffset;
+				}
+			}
+
 			int available = renderer.IsBatched ? renderer.SubMeshCount : mesh.SubMeshes.Length;
 			for ( int i = 0; i < Math.Min( renderer.Materials.Length, available ); i++ )
-				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, Host.LoadMaterial( renderer.Materials[i] ), renderer.CastsShadows );
+			{
+				var material = Host.LoadMaterial( renderer.Materials[i] );
+				if ( lightmapTexture is not null )
+					material = LightmapMaterial( material, lightmap, lightmapTexture );
+				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, material, renderer.CastsShadows, lightmap, lightmapTiling );
+			}
 		}
 	}
 
-	void AddPart( StaticGeometry geometry, ObjectRef asset, MeshData mesh, int surface, Matrix4x4 matrix, Material material, bool shadows )
+	LightmapSettingsData SettingsFor( SerializedFile file )
+	{
+		if ( lightmapSettings.TryGetValue( file, out var settings ) ) return settings;
+		var settingsObject = file.All( ClassId.LightmapSettings ).FirstOrDefault();
+		settings = settingsObject.IsNull ? null : new LightmapSettingsData( settingsObject );
+		lightmapSettings[file] = settings;
+		return settings;
+	}
+
+	bool TryGetLightmap( RendererData renderer, out LightmapReference lightmap )
+	{
+		lightmap = default;
+		if ( renderer.LightmapIndex < 0 || SettingsFor( renderer.Self.File ) is not { } settings
+			|| (uint)renderer.LightmapIndex >= (uint)settings.Lightmaps.Length ) return false;
+		lightmap = settings.Lightmaps[renderer.LightmapIndex];
+		return !lightmap.Color.IsNull;
+	}
+
+	Texture LoadLightmap( ObjectRef asset )
+	{
+		if ( lightmapTextures.TryGetValue( asset, out var texture ) ) return texture;
+		texture = Host.LoadTexture( asset );
+		lightmapTextures[asset] = texture;
+		return texture;
+	}
+
+	Material LightmapMaterial( Material material, ObjectRef lightmap, Texture texture )
+	{
+		if ( material is null || material.GetFeature( "F_TRANSLUCENT" ) != 0 || material.GetVector4( "g_bUnlit" ).x > 0.5f )
+			return material;
+		if ( lightmapMaterials.TryGetValue( (material, lightmap), out var copy ) ) return copy;
+		copy = material.CreateCopy( $"{material.Name} [baked]" );
+		copy.SetFeature( "F_USE_LIGHTMAP", 1 );
+		copy.Set( "g_tLightmap", texture );
+		copy.Set( "g_flLightmapScale", 1.0f );
+		lightmapMaterials[(material, lightmap)] = copy;
+		return copy;
+	}
+
+	void AddPart( StaticGeometry geometry, ObjectRef asset, MeshData mesh, int surface, Matrix4x4 matrix, Material material, bool shadows,
+		ObjectRef lightmap = default, Vector4 lightmapTiling = default )
 	{
 		if ( surface >= mesh.SubMeshes.Length ) return;
 		StaticGeometry.Part Convert( Matrix4x4 place )
 		{
-			var vertices = Geometry.Vertices( mesh, mesh.SubMeshes[surface], place );
+			var vertices = Geometry.Vertices( mesh, mesh.SubMeshes[surface], place, lightmap.IsNull ? null : lightmapTiling );
 			return new( vertices, Geometry.Indices( mesh, mesh.SubMeshes[surface], place ), BBox.FromPoints( vertices.Select( v => v.Position ) ) );
 		}
 
@@ -234,7 +299,8 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 			geometry.Add( Convert( matrix ), Transform.Zero, material, shadows );
 			return;
 		}
-		if ( !parts.TryGetValue( (asset, surface), out var part ) ) parts[(asset, surface)] = part = Convert( Matrix4x4.Identity );
+		var key = (asset, surface, lightmap, lightmapTiling);
+		if ( !parts.TryGetValue( key, out var part ) ) parts[key] = part = Convert( Matrix4x4.Identity );
 		geometry.Add( part, transform, material, shadows );
 	}
 

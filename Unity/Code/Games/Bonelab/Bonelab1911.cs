@@ -50,7 +50,23 @@ public sealed class Bonelab1911Weapon : BaseCombatWeapon
 	protected override void OnEquipped()
 	{
 		base.OnEquipped();
+		SetStandaloneVisible( false );
 		Play( GrabSound, true );
+	}
+
+	protected override void OnHolstered()
+	{
+		base.OnHolstered();
+		SetStandaloneVisible( true );
+	}
+
+	/// <summary>The weapon root carries a standalone model for when it is unheld/dropped; hide it while equipped.</summary>
+	void SetStandaloneVisible( bool visible )
+	{
+		var standalone = GameObject.Children.FirstOrDefault( c => c.Name == "standalone_wm" );
+		if ( standalone is null ) return;
+		foreach ( var renderer in standalone.GetComponentsInChildren<ModelRenderer>( true ) )
+			renderer.Enabled = visible;
 	}
 
 	protected override void OnShootEffects( ShotEffect shot )
@@ -109,6 +125,8 @@ public sealed class BonelabWeaponLoader : Component
 	[Property] public string ModelPath { get; set; } = "models/handgun_1911";
 	[Property] public SkinnedModelRenderer Renderer { get; set; }
 	[Property] public ModelCollider Collider { get; set; }
+	/// <summary>False for the standalone world model on a weapon root, whose visibility is owned by equip/holster.</summary>
+	[Property] public bool EnableRenderer { get; set; } = true;
 
 	protected override void OnAwake() => LoadModel();
 
@@ -123,7 +141,7 @@ public sealed class BonelabWeaponLoader : Component
 			if ( Renderer.IsValid() )
 			{
 				Renderer.Model = model;
-				Renderer.Enabled = true;
+				if ( EnableRenderer ) Renderer.Enabled = true;
 			}
 			if ( Collider.IsValid() )
 				Collider.Model = model;
@@ -675,6 +693,7 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 		loader.ModelPath = WeaponModel;
 		loader.Renderer = renderer;
 		loader.Collider = collider;
+		loader.EnableRenderer = false;
 
 		var weaponModel = standalone.AddComponent<BaseWeaponModel>();
 		weaponModel.Renderer = renderer;

@@ -170,15 +170,8 @@ internal static class Bonelab1911Data
 	public static readonly Vector3 Muzzle = new( 4.26f, 0f, 0.35f );
 	public static readonly Vector3 Eject = new( -1.106f, 0f, 0.319f );
 
-	// Eder22_gripPoint and Eder22_secondaryGripPoint from the 1911 prefab.
+	// Eder22_gripPoint from the 1911 prefab.
 	public static readonly Transform GripPoint = Tx( 0f, -0.0572f, -0.0485f, -0.7071068f, 0f, 0f, 0.7071068f );
-	public static readonly Transform SecondaryGripPoint = Tx( 0f, -0.0601f, -0.0485f, -0.7071068f, 0f, 0f, 0.7071068f );
-
-	// SlideGrip sits at the gun origin in the 1911 prefab. The magazine grip target is on its own prefab.
-	public static readonly Transform SlideGrip = new( Vector3.Zero, Rotation.Identity );
-	public static readonly Transform MagazineGrip = new(
-		new Vector3( 0.020f, 0.396f, -1.286f ),
-		new Rotation( 0.524f, 0.5354f, 0.4733f, -0.4635f ).Normal );
 
 	// Slide part offset in gun model space. Original 1911 clips animate lowPoly_grp/polySurface1.x.
 	public static float SlidePullX( float s )
@@ -217,150 +210,44 @@ internal static class Bonelab1911Data
 
 	/// <summary>
 	/// BONELAB hand-local coordinates must be reflected into the sbox arm rig: the Unity rig is
-	/// left-handed and the sbox hand_R/hand_L bones use X=fingers, Y=index side, Z normal.
-	/// The right grip is also scaled to the larger s&box first-person hand mesh.
+	/// left-handed and sbox hand_R has X=fingers, Y=index side, Z=normal. The right-hand handle of
+	/// BONELAB's Glock pose[0] (meters) is scaled to fit the larger sbox first-person hand mesh.
 	/// </summary>
 	public const float HandScale = 1.3f;
-	static Vector3 ReflectRight( Vector3 v ) => new( v.x, -v.z, -v.y );
-	static Vector3 ReflectLeft( Vector3 v ) => new( -v.x, v.z, -v.y );
-	static Vector3 HandlePosRight( float x, float y, float z ) => ReflectRight( new Vector3( x, y, z ) ) * (Scale * HandScale);
-	static Vector3 HandlePosLeft( float x, float y, float z ) => ReflectLeft( new Vector3( x, y, z ) ) * (Scale * HandScale);
+	static Vector3 RightHandBone( float x, float y, float z ) => new Vector3( x, -z, -y ) * (Scale * HandScale);
+	public static readonly Vector3 RightHandlePos = RightHandBone( 0.056159183f, 0.034200344f, -0.02258204f );
 
-	// Rotation of the sbox hand bones in the grip point's local frame: fingers forward (-Z_grip),
-	// index side along the grip (+X_grip) and palm normal/inward (-Y_grip for right, mirrored by rig).
+	// Rotation of the sbox hand_R bone in the grip point's local frame.
 	public static readonly Rotation GripHandRotation = new Rotation( 0.5f, 0.5f, -0.5f, 0.5f ).Normal;
 
-	public static Rotation MapLocal( Rotation q, bool left )
+	/// <summary>
+	/// Removes the ~9 deg upward pitch and ~11 deg roll the BONELAB Glock hand-pose handle gives the
+	/// 1911, so the barrel and sights line up with the authored s&amp;box 1911 first-person arm pose.
+	/// </summary>
+	static readonly Rotation GripAlignment = new Rotation( 0.10052f, 0.07755f, 0.01957f, 0.99172f ).Normal;
+
+	static Transform ComputeGunInHand()
 	{
-		var v = new Vector3( q.x, q.y, q.z );
-		float sin = v.Length;
-		if ( sin < 1e-6f ) return Rotation.Identity;
-		var axis = v / sin;
-		float angle = MathF.Atan2( sin, q.w ) * 2f * ( 180f / MathF.PI );
-		var mapped = left ? ReflectLeft( axis ) : ReflectRight( axis );
-		return Rotation.FromAxis( -mapped, angle );
+		var gripInHand = new Transform( RightHandlePos, GripHandRotation.Inverse );
+		var unaligned = gripInHand.ToWorld( GripPoint.ToLocal( Transform.Zero ) );
+		// Rotate around the grip point so the gun stays seated in the palm.
+		var pivot = GripPoint.Position;
+		var movedOrigin = pivot - GripAlignment * pivot;
+		return new Transform( unaligned.PointToWorld( movedOrigin ), unaligned.Rotation * GripAlignment );
 	}
 
-	public static Rotation Curl( float degrees, bool left ) =>
-		MapLocal( Rotation.FromAxis( Vector3.Up, degrees ), left );
-
-	static Rotation QR( float x, float y, float z, float w ) => MapLocal( new Rotation( x, y, z, w ).Normal, false );
-	static Rotation QL( float x, float y, float z, float w ) => MapLocal( new Rotation( x, y, z, w ).Normal, true );
-
-	internal readonly struct PoseSpec
-	{
-		public readonly Vector3 HandleLocalPos;
-		public readonly bool Left;
-		public readonly Rotation Thumb, Index, Middle, Ring, Pinky;
-		public readonly float Thumb2, Thumb3, Index2, Index3, Middle2, Middle3, Ring2, Ring3, Pinky2, Pinky3;
-
-		public PoseSpec( Vector3 handleLocalPos, bool left,
-			Rotation thumb, Rotation index, Rotation middle, Rotation ring, Rotation pinky,
-			float thumb2, float thumb3, float index2, float index3,
-			float middle2, float middle3, float ring2, float ring3, float pinky2, float pinky3 )
-		{
-			HandleLocalPos = handleLocalPos;
-			Left = left;
-			Thumb = thumb; Index = index; Middle = middle; Ring = ring; Pinky = pinky;
-			Thumb2 = thumb2; Thumb3 = thumb3; Index2 = index2; Index3 = index3;
-			Middle2 = middle2; Middle3 = middle3; Ring2 = ring2; Ring3 = ring3; Pinky2 = pinky2; Pinky3 = pinky3;
-		}
-	}
-
-	// Glock pose[0], rightArtHandle.
-	public static readonly PoseSpec Glock = new(
-		HandlePosRight( 0.056159183f, 0.034200344f, -0.02258204f ), false,
-		QR( 0.6659412f, 0.4610265f, -0.0837939f, 0.5804787f ),
-		QR( -0.14245985f, -0.00594381f, 0.22143188f, 0.9646957f ),
-		QR( -0.099523894f, 0.019471342f, 0.40885013f, 0.9069495f ),
-		QR( -0.16203308f, 0.022885637f, 0.44621116f, 0.87983924f ),
-		QR( -0.16792177f, 0.010646943f, 0.41859573f, 0.89244974f ),
-		30.246424f, 30.988504f, 16.176447f, 35.469154f, 71.348885f, 73.19296f, 62.291367f, 70.72964f, 54.77168f, 63.537632f );
-
-	// OffGlock pose[0], leftArtHandle.
-	public static readonly PoseSpec OffGlock = new(
-		HandlePosLeft( -0.019755423f, -0.046509888f, 0.038818434f ), true,
-		QL( 0.508f, 0.308f, -0.102f, 0.798f ),
-		QL( -0.007f, 0.038f, 0.430f, 0.902f ),
-		QL( -0.057f, 0.061f, 0.537f, 0.839f ),
-		QL( -0.115f, 0.090f, 0.533f, 0.834f ),
-		QL( -0.216f, 0.086f, 0.519f, 0.823f ),
-		33.6431f, -8.9617f, 47.8420f, 27.8310f, 59.4033f, 20.4948f, 47.7239f, 26.2039f, 53.9821f, 27.2583f );
-
-	// GlockMagPalmed pose[0], leftArtHandle.
-	public static readonly PoseSpec MagPalmed = new(
-		HandlePosLeft( -0.045612577f, -0.03242779f, 0.0246772f ), true,
-		QL( 0.785f, 0.514f, -0.072f, 0.338f ),
-		QL( 0.088f, -0.019f, 0.297f, 0.951f ),
-		QL( -0.018f, -0.046f, 0.491f, 0.870f ),
-		QL( -0.118f, -0.063f, 0.501f, 0.855f ),
-		QL( -0.173f, -0.059f, 0.547f, 0.817f ),
-		37.0579f, 50.2775f, 82.2212f, 55.5058f, 94.6272f, 51.2474f, 92.4403f, 43.1913f, 80.8241f, 47.9790f );
-
-	// GlockSlidePar pose[0], leftArtHandle.
-	public static readonly PoseSpec SlidePar = new(
-		HandlePosLeft( -0.0711959f, -0.02975986f, 0.05154477f ), true,
-		QL( 0.369f, 0.256f, -0.222f, 0.866f ),
-		QL( -0.001f, -0.096f, 0.133f, 0.987f ),
-		QL( -0.172f, -0.140f, 0.381f, 0.897f ),
-		QL( -0.207f, -0.020f, 0.523f, 0.826f ),
-		QL( -0.278f, -0.054f, 0.601f, 0.748f ),
-		16.2005f, 50.5135f, 86.8671f, 65.4956f, 106.8362f, 44.7511f, 100.0000f, 90.0000f, 100.0000f, 81.1363f );
-
-	internal readonly struct HandFrame
-	{
-		public readonly Transform Hand;
-		public readonly bool Left;
-		public readonly Rotation Thumb, Index, Middle, Ring, Pinky;
-		public readonly float Thumb2, Thumb3, Index2, Index3, Middle2, Middle3, Ring2, Ring3, Pinky2, Pinky3;
-
-		public HandFrame( PoseSpec spec, Transform grip )
-		{
-			Left = spec.Left;
-			var handPosInGrip = -(GripHandRotation * spec.HandleLocalPos);
-			Hand = grip.ToWorld( new Transform( handPosInGrip, GripHandRotation ) );
-			Thumb = spec.Thumb; Index = spec.Index; Middle = spec.Middle; Ring = spec.Ring; Pinky = spec.Pinky;
-			Thumb2 = spec.Thumb2; Thumb3 = spec.Thumb3; Index2 = spec.Index2; Index3 = spec.Index3;
-			Middle2 = spec.Middle2; Middle3 = spec.Middle3; Ring2 = spec.Ring2; Ring3 = spec.Ring3; Pinky2 = spec.Pinky2; Pinky3 = spec.Pinky3;
-		}
-
-		HandFrame( Transform hand, bool left, Rotation thumb, Rotation index, Rotation middle, Rotation ring, Rotation pinky,
-			float thumb2, float thumb3, float index2, float index3, float middle2, float middle3, float ring2, float ring3, float pinky2, float pinky3 )
-		{
-			Hand = hand; Left = left; Thumb = thumb; Index = index; Middle = middle; Ring = ring; Pinky = pinky;
-			Thumb2 = thumb2; Thumb3 = thumb3; Index2 = index2; Index3 = index3;
-			Middle2 = middle2; Middle3 = middle3; Ring2 = ring2; Ring3 = ring3; Pinky2 = pinky2; Pinky3 = pinky3;
-		}
-
-		public HandFrame InModelSpace( Transform gunLocal )
-		{
-			var pos = gunLocal.PointToWorld( Hand.Position );
-			var rot = gunLocal.Rotation * Hand.Rotation;
-			return new HandFrame( new Transform( pos, rot ), Left, Thumb, Index, Middle, Ring, Pinky,
-				Thumb2, Thumb3, Index2, Index3, Middle2, Middle3, Ring2, Ring3, Pinky2, Pinky3 );
-		}
-
-		public static HandFrame Lerp( HandFrame a, HandFrame b, float t )
-		{
-			t = Math.Clamp( t, 0f, 1f );
-			float L( float x, float y ) => x + ( y - x ) * t;
-			Rotation R( Rotation x, Rotation y ) => Rotation.Slerp( x, y, t );
-			var hand = new Transform( Vector3.Lerp( a.Hand.Position, b.Hand.Position, t ), R( a.Hand.Rotation, b.Hand.Rotation ) );
-			return new HandFrame( hand, a.Left, R( a.Thumb, b.Thumb ), R( a.Index, b.Index ), R( a.Middle, b.Middle ), R( a.Ring, b.Ring ), R( a.Pinky, b.Pinky ),
-				L( a.Thumb2, b.Thumb2 ), L( a.Thumb3, b.Thumb3 ), L( a.Index2, b.Index2 ), L( a.Index3, b.Index3 ),
-				L( a.Middle2, b.Middle2 ), L( a.Middle3, b.Middle3 ), L( a.Ring2, b.Ring2 ), L( a.Ring3, b.Ring3 ), L( a.Pinky2, b.Pinky2 ), L( a.Pinky3, b.Pinky3 ) );
-		}
-	}
+	/// <summary>Gun model transform relative to the animated right hand_R bone from the BONELAB grip.</summary>
+	public static readonly Transform GunInHand = ComputeGunInHand();
 }
 
 /// <summary>
-/// Procedurally poses the first-person arms from BONELAB's grip points and hand-pose assets, and plays the
-/// original BONELAB 1911 slide clips (SlidePull / SlideReturn / SlideLocked) at the weapon's real timings.
+/// Plays s&amp;box's authored 1911 first-person arm animation graph on the first-person arms, seats the
+/// BONELAB 1911 in the animated right hand using BONELAB's grip data, and drives the original BONELAB
+/// 1911 slide/magazine parts with the real SlidePull / SlideReturn / SlideLocked timings.
 /// </summary>
 public sealed class BonelabWeaponViewModel : BaseWeaponModel
 {
 	[Property] public SkinnedModelRenderer ArmsRenderer { get; set; }
-	[Property] public GameObject Rig { get; set; }
 	[Property] public GameObject GunRoot { get; set; }
 	[Property] public GameObject SlidePart { get; set; }
 	[Property] public GameObject MagazinePart { get; set; }
@@ -371,11 +258,6 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 	[Property] public float MagazineTilt { get; set; } = 12f;
 
 	Bonelab1911Weapon weapon;
-	BoneCollection.Bone handR, handL;
-	BoneCollection.Bone armUpperR, armUpperL, armLowerR, armLowerL;
-	readonly Dictionary<string, BoneCollection.Bone> bones = new( StringComparer.OrdinalIgnoreCase );
-	readonly Dictionary<BoneCollection.Bone, Transform> restLocal = new();
-	readonly Dictionary<BoneCollection.Bone, Transform> followCache = new();
 
 	float fireStart = -100f;
 	int fireStage; // 0 retract, 1 extend
@@ -407,11 +289,7 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 		if ( handle.IsValid() ) handle.SpacialBlend = 0;
 	}
 
-	float deployStart = -100f;
-	const float DeployDuration = 0.2f;
-
 	bool ready;
-	float lastTime;
 
 	Transform MagInserted => new( MagazinePosition, Rotation.FromAxis( Vector3.Up, MagazineYaw ) * Rotation.FromAxis( Vector3.Left, MagazineTilt ) );
 	Vector3 MagDropDirection => new Vector3( -0.32f, 0f, -1f ).Normal;
@@ -433,41 +311,44 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 		}
 
 		ArmsRenderer.Model = armsModel;
-		ArmsRenderer.UseAnimGraph = false;
-		ArmsRenderer.Enabled = true;
-		foreach ( var bone in armsModel.Bones.AllBones )
+		ArmsRenderer.UseAnimGraph = true;
+		var graph = Sandbox.Animation.Graph.Load( "weapons/colt1911/animations/colt1911.ag" );
+		if ( graph is not null && graph.IsValid() )
 		{
-			bones[bone.Name] = bone;
-			restLocal[bone] = bone.Parent is null ? bone.LocalTransform : bone.Parent.LocalTransform.ToLocal( bone.LocalTransform );
+			ArmsRenderer.Animation.Graph = graph;
+			ArmsRenderer.Enabled = true;
+			ready = true;
 		}
-
-		handR = Bone( "hand_R" );
-		handL = Bone( "hand_L" );
-		armUpperR = Bone( "arm_upper_R" );
-		armUpperL = Bone( "arm_upper_L" );
-		armLowerR = Bone( "arm_lower_R" );
-		armLowerL = Bone( "arm_lower_L" );
-		ready = handR is not null && handL is not null && armUpperR is not null && armLowerR is not null;
-
-		if ( GunRoot.IsValid() )
+		else
 		{
-			GunRoot.LocalPosition = GunLocalPosition;
-			GunRoot.LocalRotation = GunLocalRotation;
+			Log.Warning( "[BONELAB] Could not load the 1911 authored arm animation graph." );
 		}
 		if ( MagazinePart.IsValid() )
 			MagazinePart.LocalTransform = MagInserted;
 	}
 
-	BoneCollection.Bone Bone( string name ) => bones.TryGetValue( name, out var b ) ? b : null;
+	bool gunAttached;
+
+	void AttachGun()
+	{
+		if ( gunAttached || !ArmsRenderer.IsValid() || !GunRoot.IsValid() ) return;
+		var hand = ArmsRenderer.GetBoneObject( "hand_R" );
+		if ( !hand.IsValid() ) return;
+		GunRoot.Parent = hand;
+		GunRoot.LocalTransform = Bonelab1911Data.GunInHand;
+		gunAttached = true;
+	}
 
 	public override void OnDeploy()
 	{
 		base.OnDeploy();
-		deployStart = Time.Now;
+		if ( Renderer?.Animation.Graph is not null )
+			Renderer.Animation.Parameters.TrySet( "b_empty", weapon is not null && weapon.Clip1 == 0 );
 	}
 
 	public override void OnAttack( Vector3? hitPoint = null, Vector3? origin = null )
 	{
+		Renderer?.Animation.Parameters.TrySet( "b_empty", weapon is not null && weapon.Clip1 == 0 );
 		base.OnAttack( hitPoint, origin );
 		fireStart = Time.Now;
 		fireStage = 0;
@@ -482,6 +363,12 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 
 	public override void OnReloadStart()
 	{
+		if ( Renderer?.Animation.Graph is not null )
+		{
+			var parameters = Renderer.Animation.Parameters;
+			parameters.TrySet( "b_empty", weapon is not null && weapon.Clip1 == 0 );
+			parameters.TrySet( "reload_duration", weapon?.ReloadTime > 0.01f ? weapon.ReloadTime : 1.4f );
+		}
 		base.OnReloadStart();
 		reloading = true;
 		reloadStart = Time.Now;
@@ -503,22 +390,9 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 	{
 		if ( !ready ) return;
 		float now = Time.Now;
-		float dt = Math.Max( 0f, now - lastTime );
-		lastTime = now;
-
+		AttachGun();
 		UpdateSlide( now );
 		UpdateReload( now );
-		UpdateRig( now );
-
-		var gunLocal = new Transform( GunLocalPosition, GunLocalRotation );
-		var right = new Bonelab1911Data.HandFrame( Bonelab1911Data.Glock, Bonelab1911Data.GripPoint ).InModelSpace( gunLocal );
-		var leftInGun = LeftHandFrame( now );
-		var left = leftInGun.InModelSpace( gunLocal );
-
-		ApplyHand( right, true );
-		ApplyHand( left, false );
-		ApplyArm( true, right.Hand );
-		ApplyArm( false, left.Hand );
 	}
 
 	float CurrentSlideX( float now )
@@ -629,193 +503,6 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 			mag.LocalPosition = pos;
 			mag.LocalRotation = MagInserted.Rotation;
 			SetEnabled( mag, drop < 0.999f );
-		}
-	}
-
-	float MagazineProgress( float p )
-	{
-		if ( p < 0.28f ) return 0f;
-		if ( p < 0.44f ) return Smooth( 0.28f, 0.44f, p );
-		if ( p < 0.64f ) return 1f - Smooth( 0.44f, 0.64f, p );
-		return 0f;
-	}
-
-	Bonelab1911Data.HandFrame LeftHandFrame( float now )
-	{
-		var secondary = new Bonelab1911Data.HandFrame( Bonelab1911Data.OffGlock, Bonelab1911Data.SecondaryGripPoint );
-		if ( !reloading )
-			return secondary;
-
-		float p = Math.Clamp( ( now - reloadStart ) / reloadDuration, 0f, 1f );
-		var magTx = MagCurrentTransform( p );
-		var magGrip = magTx.ToWorld( Bonelab1911Data.MagazineGrip );
-		var onMag = new Bonelab1911Data.HandFrame( Bonelab1911Data.MagPalmed, magGrip );
-		var slideOffset = new Vector3( Bonelab1911Data.SlideOffset( CurrentSlideX( now ) ), 0f, 0f );
-		var slideGrip = new Transform( Bonelab1911Data.SlideGrip.Position + slideOffset, Bonelab1911Data.SlideGrip.Rotation );
-		var onSlide = new Bonelab1911Data.HandFrame( Bonelab1911Data.SlidePar, slideGrip );
-
-		if ( p < 0.02f ) return secondary;
-		if ( p < 0.16f ) return Bonelab1911Data.HandFrame.Lerp( secondary, onMag, Smooth( 0.02f, 0.16f, p ) );
-		if ( p < 0.64f ) return onMag;
-		if ( !reloadWasEmpty )
-		{
-			if ( p < 0.86f ) return Bonelab1911Data.HandFrame.Lerp( onMag, secondary, Smooth( 0.64f, 0.86f, p ) );
-			return secondary;
-		}
-		if ( p < 0.74f ) return Bonelab1911Data.HandFrame.Lerp( onMag, onSlide, Smooth( 0.64f, 0.74f, p ) );
-		if ( p < 0.80f ) return onSlide;
-		if ( p < 0.96f ) return Bonelab1911Data.HandFrame.Lerp( onSlide, secondary, Smooth( 0.80f, 0.96f, p ) );
-		return secondary;
-	}
-
-	Transform MagCurrentTransform( float p )
-	{
-		var drop = MagazineProgress( p );
-		return new Transform( MagazinePosition + MagDropDirection * ( drop * MagDropDistance ), MagInserted.Rotation );
-	}
-
-	void UpdateRig( float now )
-	{
-		if ( !Rig.IsValid() ) return;
-		var pos = Vector3.Zero;
-		var rot = Rotation.Identity;
-
-		// Deploy raise.
-		float deployElapsed = now - deployStart;
-		if ( deployElapsed >= 0f && deployElapsed < DeployDuration )
-		{
-			float s = 1f - Smooth( 0f, DeployDuration, deployElapsed );
-			pos += new Vector3( -0.5f, -0.4f, -4.5f ) * s;
-			rot *= Rotation.FromAxis( Vector3.Left, -18f * s );
-		}
-
-		// Raise and roll the pistol during reload so the magazine and support hand stay in view.
-		if ( reloading )
-		{
-			float p = Math.Clamp( ( now - reloadStart ) / reloadDuration, 0f, 1f );
-			float tilt = Smooth( 0.04f, 0.18f, p ) * ( 1f - Smooth( 0.80f, 0.96f, p ) );
-			if ( tilt > 0f )
-			{
-				pos += new Vector3( -0.5f, 0.4f, 3.2f ) * tilt;
-				rot *= Rotation.FromAxis( Vector3.Forward, 16f * tilt ) * Rotation.FromAxis( Vector3.Left, -8f * tilt );
-			}
-		}
-
-		// Recoil from the original fire/return curves.
-		float recoil = 0f;
-		if ( fireStage == 0 && now >= fireStart )
-			recoil = Bonelab1911Data.FireCurve( ( now - fireStart ) / FireDuration );
-		else if ( fireStage == 1 && now >= fireStart )
-			recoil = 1f - Bonelab1911Data.ReturnCurve( ( now - fireStart ) / FireDuration );
-		if ( recoil > 0f )
-		{
-			pos += new Vector3( -0.30f, 0f, 0.05f ) * recoil;
-			rot *= Rotation.FromAxis( Vector3.Left, -1.6f * recoil );
-		}
-
-		Rig.LocalPosition = pos;
-		Rig.LocalRotation = rot;
-	}
-
-	void ApplyHand( Bonelab1911Data.HandFrame frame, bool right )
-	{
-		var hand = right ? handR : handL;
-		var suffix = right ? "R" : "L";
-		ArmsRenderer.SetBoneTransform( hand, frame.Hand );
-
-		ApplyFingerChain( frame, "finger_index_meta_" + suffix,
-			"finger_index_0_" + suffix, "finger_index_1_" + suffix, "finger_index_2_" + suffix,
-			frame.Index, frame.Index2, frame.Index3 );
-		ApplyFingerChain( frame, "finger_middle_meta_" + suffix,
-			"finger_middle_0_" + suffix, "finger_middle_1_" + suffix, "finger_middle_2_" + suffix,
-			frame.Middle, frame.Middle2, frame.Middle3 );
-		ApplyFingerChain( frame, "finger_ring_meta_" + suffix,
-			"finger_ring_0_" + suffix, "finger_ring_1_" + suffix, "finger_ring_2_" + suffix,
-			frame.Ring, frame.Ring2, frame.Ring3 );
-		ApplyFingerChain( frame, "finger_pinky_meta_" + suffix,
-			"finger_pinky_0_" + suffix, "finger_pinky_1_" + suffix, "finger_pinky_2_" + suffix,
-			frame.Pinky, frame.Pinky2, frame.Pinky3 );
-
-		var t0 = Bone( "finger_thumb_0_" + suffix );
-		var t1 = Bone( "finger_thumb_1_" + suffix );
-		var t2 = Bone( "finger_thumb_2_" + suffix );
-		if ( t0 is null || t1 is null || t2 is null ) return;
-		var t0Tx = frame.Hand.ToWorld( new Transform( restLocal[t0].Position, frame.Thumb ) );
-		var t1Tx = t0Tx.ToWorld( new Transform( restLocal[t1].Position, Bonelab1911Data.Curl( frame.Thumb2, frame.Left ) ) );
-		var t2Tx = t1Tx.ToWorld( new Transform( restLocal[t2].Position, Bonelab1911Data.Curl( frame.Thumb3, frame.Left ) ) );
-		ArmsRenderer.SetBoneTransform( t0, t0Tx );
-		ArmsRenderer.SetBoneTransform( t1, t1Tx );
-		ArmsRenderer.SetBoneTransform( t2, t2Tx );
-	}
-
-	void ApplyFingerChain( Bonelab1911Data.HandFrame frame, string metaName, string b0, string b1, string b2,
-		Rotation baseRot, float c2, float c3 )
-	{
-		var meta = Bone( metaName );
-		var f0 = Bone( b0 );
-		var f1 = Bone( b1 );
-		var f2 = Bone( b2 );
-		if ( meta is null || f0 is null || f1 is null || f2 is null ) return;
-
-		var metaTx = frame.Hand.ToWorld( restLocal[meta] );
-		var f0Tx = metaTx.ToWorld( new Transform( restLocal[f0].Position, baseRot ) );
-		var f1Tx = f0Tx.ToWorld( new Transform( restLocal[f1].Position, Bonelab1911Data.Curl( c2, frame.Left ) ) );
-		var f2Tx = f1Tx.ToWorld( new Transform( restLocal[f2].Position, Bonelab1911Data.Curl( c3, frame.Left ) ) );
-
-		ArmsRenderer.SetBoneTransform( meta, metaTx );
-		ArmsRenderer.SetBoneTransform( f0, f0Tx );
-		ArmsRenderer.SetBoneTransform( f1, f1Tx );
-		ArmsRenderer.SetBoneTransform( f2, f2Tx );
-	}
-
-	void ApplyArm( bool right, Transform hand )
-	{
-		var upper = right ? armUpperR : armUpperL;
-		var lower = right ? armLowerR : armLowerL;
-		if ( upper is null || lower is null ) return;
-
-		Vector3 shoulder = new Vector3( -1.43f, right ? -6.25f : 6.25f, -5.28f );
-		Vector3 wrist = hand.Position;
-		float l1 = restLocal[lower].Position.Length;
-		float l2 = restLocal[right ? handR : handL].Position.Length;
-		Vector3 toWrist = wrist - shoulder;
-		float dist = Math.Clamp( toWrist.Length, MathF.Abs( l1 - l2 ) + 0.05f, l1 + l2 - 0.05f );
-		Vector3 dir = toWrist.Normal;
-		float a = ( l1 * l1 - l2 * l2 + dist * dist ) / ( 2f * dist );
-		float h = MathF.Sqrt( MathF.Max( 0f, l1 * l1 - a * a ) );
-		Vector3 pole = new Vector3( 0.1f, right ? -0.8f : 0.8f, -1f );
-		Vector3 perp = ( pole - dir * pole.Dot( dir ) ).Normal;
-		Vector3 elbow = shoulder + dir * a + perp * h;
-
-		Rotation r1 = Look( ( elbow - shoulder ).Normal );
-		Rotation r2 = Look( ( wrist - elbow ).Normal );
-		var upTx = new Transform( shoulder, r1 );
-		var loTx = new Transform( elbow, r2 );
-		ArmsRenderer.SetBoneTransform( upper, upTx );
-		ArmsRenderer.SetBoneTransform( lower, loTx );
-		FollowArmChildren( upper, upTx, lower );
-		FollowArmChildren( lower, loTx, right ? handR : handL );
-	}
-
-	static Rotation Look( Vector3 forward )
-	{
-		var up = MathF.Abs( forward.Dot( Vector3.Up ) ) > 0.97f ? Vector3.Left : Vector3.Up;
-		return Rotation.LookAt( forward, up );
-	}
-
-	void FollowArmChildren( BoneCollection.Bone parent, Transform parentTx, BoneCollection.Bone skip )
-	{
-		foreach ( var child in parent.Children )
-		{
-			if ( child == skip ) continue;
-			var name = child.Name;
-			if ( name.StartsWith( "hand_", StringComparison.OrdinalIgnoreCase ) || name.StartsWith( "finger_", StringComparison.OrdinalIgnoreCase ) ) continue;
-			if ( restLocal.TryGetValue( child, out var local ) )
-			{
-				var tx = parentTx.ToWorld( local );
-				ArmsRenderer.SetBoneTransform( child, tx );
-				FollowArmChildren( child, tx, skip );
-			}
 		}
 	}
 
@@ -954,7 +641,8 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 		var handsGo = new GameObject( rig, true, "hands" );
 		var arms = handsGo.AddComponent<SkinnedModelRenderer>( false );
 		arms.Enabled = true;
-		arms.UseAnimGraph = false;
+		arms.UseAnimGraph = true;
+		arms.CreateBoneObjects = true;
 		arms.RenderOptions.Game = false;
 		arms.RenderOptions.Overlay = true;
 		arms.RenderOptions.Bloom = false;
@@ -973,7 +661,6 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 
 		comp.Renderer = arms;
 		comp.ArmsRenderer = arms;
-		comp.Rig = rig;
 		comp.GunRoot = gun;
 		comp.SlidePart = slide;
 		comp.MagazinePart = magazine;

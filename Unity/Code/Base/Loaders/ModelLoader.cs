@@ -56,7 +56,7 @@ internal sealed class ModelLoader( ObjectRef asset, ResourceIndex.Kind kind, Obj
 	}
 }
 
-file sealed class PropBuilder( GameMount mount, ModelSource source )
+internal sealed class PropBuilder( GameMount mount, ModelSource source )
 {
 	/// <summary>How fast a breakable prop has to hit something, which is about what it reaches by falling off a table.</summary>
 	const float BreakSpeed = 200;

@@ -603,3 +603,19 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   equipped (`BonelabFirearmWeapon`/`Bonelab1911Weapon` toggle it on equip/holster;
   `BonelabWeaponLoader.EnableRenderer=false` for the standalone renderer) so it only
   shows when the weapon is unheld/dropped, not at the player's feet.
+- **Magazines**: `BonelabGunRigReader` also reads each gun's `InsertTarget` (whose local
+  +Y runs down the magwell). `BonelabFirearmPrefabLoader` adds the original BONELAB
+  magazine model (`Mag_M9`, `Mag_M16`, `mag_AK`, `mag_MP5`, etc.) as a child renderer on
+  the standalone, view and world gun models. Magazine orientation/offset comes from the
+  model's bounding-box axes (`MagLongAxisX`, top/bottom extents) and the gun prefab's
+  `InsertTarget`: long guns anchor the mag top near the magwell and hang it down; pistols
+  and grip-fed SMGs anchor the mag base just below the grip. The roll was flipped so
+  curved AK/MP5 mags curve forward. Shotguns (tube-fed) and M1 Garand (internal clip) have
+  no detachable mag model.
+- **Hip placement**: viewmodel guns are shifted in camera space by category after the
+  hidden hand animation: SMG (-4, -2, -0.7), rifle/shotgun (-5, -2.3, -0.4). This brings
+  the gun closer, further right and lower, so the stock drops off the bottom-right of the
+  screen instead of covering a quarter of the view.
+- **ADS scrapped**: the experimental procedural aim-down-sights code (camera zoom,
+  crosshair hide, view-space aim blend) was removed - it required too much per-gun sight
+  tuning to be reliable.

@@ -464,6 +464,7 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 		float now = Time.Now;
 		if ( !gunAttached && GunRoot.IsValid() && HiddenArms.AttachGun( GunRoot, Bonelab1911Data.GunInHand ) )
 			gunAttached = true;
+
 		UpdateSlide( now );
 		UpdateReload( now );
 	}

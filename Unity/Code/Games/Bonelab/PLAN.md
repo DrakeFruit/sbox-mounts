@@ -260,9 +260,15 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   to `gunrange`): loads in ~5s into a 234-object SceneFile (static batches, props, 86
   lights, 1 `Spawn`). Spawn markers: BONELAB names them `PlayerMarker` / `Player Marker`
   (and duplicate location helpers); `IsPlayerStart` matches those and `info_player_start`.
-  BONELAB lights are all baked (`isBaked`, `m_Lightmapping = 2`) with a black ambient
-  probe, so BONELAB maps use `UseBakedLights = true`, a small ambient floor and
-  `MapLightScale = 0.2`; this makes gunrange render lit and matte.
+  BONELAB lights are mostly baked (`isBaked`, `m_Lightmapping = 2`) with a black ambient
+  probe. Baked lighting now comes from the map's real Unity lightmaps: the loader reads
+  mesh UV1, renderer `m_LightmapIndex` / `m_LightmapTilingOffset`, and each scene's
+  `LightmapSettings` color references; `standard.shader` samples the BC6H HDR lightmap
+  with UV2 and adds albedo × baked radiance, while keeping the surface lit so realtime
+  **non-baked** lights (e.g. Halfway Park's sun) still apply. Baked lights are no longer
+  recreated as realtime lights (hub 391→1, gunrange 90→1, minedive 1309→0-ish), a small
+  ambient floor and `MapLightScale = 0.2` remain. Dynamic/unlightmapped props still need
+  a small nearby fill-light pass later.
   Material fix: BONELAB's LitMAS `_MetallicGlossMap` is a **MAS** texture (R = metallic,
   G = AO, B = smoothness, A unused). `standard.shader` gained `GlossMapIsMAS`; shader
   routing uses the shader-bundle stem (`ShaderKey`), because bundle Shader objects don't

@@ -5,7 +5,7 @@ public struct StandardVaryings
 	public float4 Color : COLOR0;
 }
 
-[Stream( Stream.Color )]
+[Stream( Stream.Color ), StreamWhen( Stream.SecondaryUv, UseLightmap )]
 public struct Standard : ISurface
 {
 	typealias Varyings = StandardVaryings;
@@ -14,6 +14,7 @@ public struct Standard : ISurface
 	[Feature, Blend( BlendMode.Alpha )] bool Translucent;
 	[Feature, Blend( BlendMode.Additive )] bool Additive;
 	[Feature, TwoSided] bool RenderBackfaces;
+	[Feature] bool UseLightmap;
 	bool Unlit;
 	bool Water;
 
@@ -26,6 +27,9 @@ public struct Standard : ISurface
 	bool GlossMapIsMAS;
 	float OcclusionStrength;
 	[Srgb] Texture2D Emission;
+	// Unity's BC6H HDR lightmap; sampled with the mesh's second UV set.
+	Texture2D Lightmap;
+	float LightmapScale = 1;
 
 	float4 TexCoordTransform = float4( 1, 1, 0, 0 );
 	float4 MainColor = 1;
@@ -64,6 +68,10 @@ public struct Standard : ISurface
 			if ( NormalStrength != 0 ) o.Normal = i.ToWorld( SampleNormal( i, uv ) * strength );
 		}
 
+		float3 baked = 0;
+		if ( UseLightmap )
+			baked = i.Sample( Lightmap, i.Uv2 ).rgb * LightmapScale;
+
 		o.Albedo = color.rgb * i.VertexTint.rgb;
 		o.Opacity = i.VertexTint.a * (AlphaTest || Translucent || Additive ? color.a : 1);
 		o.AlphaTestReference = AlphaTestReference;
@@ -80,6 +88,12 @@ public struct Standard : ISurface
 		if ( OcclusionStrength != 0 && !UseGlossMap )
 			o.AmbientOcclusion = lerp( 1.0, i.Sample( OcclusionMap, uv ).g, OcclusionStrength );
 		o.Emission = i.Sample( Emission, uv ).rgb * EmissionColor;
+		if ( UseLightmap )
+		{
+			// Baked incoming light is added on top of the material's own emission; the
+			// surface stays lit so realtime non-baked lights (such as a sun) still apply.
+			o.Emission += color.rgb * i.VertexTint.rgb * baked;
+		}
 		o.Unlit = Unlit;
 		o.Additive = Additive;
 	}

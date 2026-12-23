@@ -177,8 +177,6 @@ public sealed class Mount : GameMount
 
 	internal override bool IsPlayerStart( SceneNode node ) => node.Name.Trim().ToLowerInvariant() is "playermarker" or "player marker" or "info_player_start";
 
-	internal override bool UseBakedLights => true;
-
 	/// <summary>Maps bake their lighting, so the ambient probe they ship is black.</summary>
 	internal override Vector3 MapAmbient( RenderSettingsData settings ) =>
 		settings.Ambient.Length < 0.001f ? new Vector3( 0.06f, 0.065f, 0.07f ) : settings.Ambient;

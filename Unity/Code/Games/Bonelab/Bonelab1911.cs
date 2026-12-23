@@ -339,7 +339,7 @@ internal static class Bonelab1911Data
 	/// Removes the ~9 deg upward pitch and ~11 deg roll the BONELAB Glock hand-pose handle gives the
 	/// 1911, so the barrel and sights line up with the authored s&amp;box 1911 first-person arm pose.
 	/// </summary>
-	static readonly Rotation GripAlignment = new Rotation( 0.10052f, 0.07755f, 0.01957f, 0.99172f ).Normal;
+	public static readonly Rotation GripAlignment = new Rotation( 0.10052f, 0.07755f, 0.01957f, 0.99172f ).Normal;
 
 	/// <summary>Gun model transform relative to the animated right hand_R bone from the BONELAB grip.</summary>
 	public static readonly Transform GunInHand = BonelabFirstPersonGrip.GunInHand( GripPoint, RightHandlePos, GripAlignment );

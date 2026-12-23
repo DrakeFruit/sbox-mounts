@@ -70,9 +70,13 @@ public abstract class GameMount : BaseGameMount
 			if ( loader is ModelLoader model ) OnModel( context, asset, name, entry.Parent, model );
 		}
 
+		AddExtraResources( context );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
+	/// <summary>Registers additional mounted resources, such as gameplay prefabs built from converted content.</summary>
+	internal virtual void AddExtraResources( MountContext context ) { }
 
 	static string SafeName( string name )
 	{

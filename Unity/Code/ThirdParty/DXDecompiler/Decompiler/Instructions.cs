@@ -1017,7 +1017,7 @@ namespace DXDecompiler.Decompiler
 			AddAssignToDest(dest);
 			Output.Append("(");
 			WriteOperand(src0);
-			Output.Append(" >= 0) ? ");
+			Output.Append(" != 0) ? ");
 			WriteOperand(src1);
 			Output.Append(" : ");
 			WriteOperand(src2);

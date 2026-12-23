@@ -221,9 +221,27 @@ public sealed class Mount : GameMount
 		var view = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.ViewModel );
 		context.Add( ResourceType.PrefabFile, "entities/weapons/parts/1911_vm.prefab", view );
 
+		context.Add( ResourceType.Texture, BonelabWeaponIcons.Icon1911Path, new BonelabIconLoader( BonelabWeaponIcons.Icon1911Png ) );
+
 		var weapon = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.Weapon );
 		weapon.Tags.Add( "weapon" );
 		context.Add( ResourceType.PrefabFile, "entities/weapons/1911.prefab", weapon );
+
+		// The spawn menu's `thumb:` cache is keyed by prefab path (and preview model) and may hold
+		// an icon rendered before the clean preview model existed (with the yellow BONELAB helper
+		// blocks). Drop those entries so the icon regenerates from PreviewModel.
+		ForgetSpawnThumbnail( "mount://bonelab/entities/weapons/1911.prefab",
+			"mount://bonelab/models/handgun_1911.vmdl", "mount://bonelab/models/1911_preview.vmdl" );
+	}
+
+	static void ForgetSpawnThumbnail( string prefabPath, params string[] previewModels )
+	{
+		FileSystem.Cache.Remove( $"preview/icons/{prefabPath.Md5()}.png" );
+		foreach ( var preview in previewModels )
+		{
+			var identity = $"{prefabPath}\nprefab/{preview}/";
+			FileSystem.Cache.Remove( $"preview/icons/{identity.Md5()}.png" );
+		}
 	}
 
 	internal override Material CreateMaterial( string path, MaterialData data ) =>

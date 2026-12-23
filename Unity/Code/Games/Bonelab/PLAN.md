@@ -556,6 +556,15 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
 - **BONELAB sounds on the 1911**: gunshot (3 variants), dry-fire clicks (3), grab,
   magazine remove/insert and slide release all load from `mount://bonelab/sounds/1911_*.vsnd`
   (verified all 11 SoundFile loads succeed in play).
+- **Hotbar icon + spawn thumbnail cache fix**: `BonelabIconLoader` decodes an embedded PNG
+  white silhouette (`BonelabWeaponIcons` -> `textures/weapon_1911_icon.vtex`) and the 1911
+  assigns it to `DisplayIcon` in `OnAwake` (prefab assignment does not serialize a runtime
+  texture). `Mount.AddExtraResources` now drops stale `thumb:` cache entries for the weapon
+  prefab path and preview model variants (`FileSystem.Cache.Remove`) so the spawn menu icon
+  regenerates from `1911_preview.vmdl` without the yellow helper blocks; the existing
+  in-memory `thumb:` texture in the running editor was refreshed via
+  `ResourceLibrary.RebuildThumbnailAsync`. Verified: clean gold/black 1911 thumbnail, valid
+  DisplayIcon, and default `ReloadTime = 1.4s`.
 - **Earlier procedural hands replaced**: per-bone `SetBoneTransform` finger/arm posing
   from BONELAB hand poses (`HandFrame`/`PoseSpec`/2-bone IK) was removed after visual
   review showed it did not wrap the grip naturally.

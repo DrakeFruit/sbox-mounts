@@ -38,6 +38,13 @@ public sealed class Bonelab1911Weapon : BaseCombatWeapon
 			handle.SpacialBlend = 0;
 	}
 
+	protected override void OnAwake()
+	{
+		base.OnAwake();
+		if ( DisplayIcon is null )
+			DisplayIcon = Texture.Load( $"mount://bonelab/{BonelabWeaponIcons.Icon1911Path}.vtex" );
+	}
+
 	protected override bool WantsPrimaryAttack() => Input.Pressed( "attack1" );
 
 	protected override void OnEquipped()

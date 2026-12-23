@@ -509,3 +509,37 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   BONELAB 1911 look, inventory pickup equips `Bonelab1911Weapon`, creates viewmodel/world
   model on hold_R, firing decrements clip 7->6, reload restores 7 and consumes reserve,
   and all weapon model references (muzzle, eject, flash, brass, tracer) resolved.
+
+### 14.1 Viewmodel arms, animations, crosshair and hidden VR helpers (2026-12-22)
+
+- **Yellow VR hint blocks removed**: BONELAB's 1911 (and its magazine) draw helper meshes
+  with material `mat_highlight_gun_helper`. `Mount.IsMarker` now marks that material, so
+  `ModelSource` skips those renderers when building spawnable models; `handgun_1911.vmdl`
+  now has 1 body mesh and no helper mesh. `IndexRevision` bumped 7 -> 8.
+- **BONELAB 1911 prefab inspection**: root `handgun_1911` has `Gun` (1200 RPM, muzzle
+  velocity 255, fireMode 1), `GunSFX`, `SlideVirtualController`, `HandgunVirtualController`;
+  grip data lives on `Eder22_gripPoint` (primary, `handPose = Glock`) and
+  `Eder22_secondaryGripPoint` (secondary, `handPose = OffGlock`), both from
+  `deduped_assets_handpose`. `Gun` animator uses slide pull/return/locked clips only (static
+  merged mesh has no skeleton, so arm/gun animation uses sandbox's 1911 arm graph).
+  Hand-pose assets decoded to 13 finger poses (base quaternions + curl angles); they are
+  not applied directly because the s&box first-person arms rig is driven by sandbox's
+  1911 arm animation graph.
+- **Viewmodel rig**: `1911_vm.prefab` now has a `hands` SkinnedModelRenderer
+  (`weapons/shared/first_person/v_first_person_arms_human.vmdl`, overlay render flags,
+  bone objects on) + `BonelabFirstPersonArms` component. It loads sandbox's
+  `weapons/colt1911/animations/colt1911.ag` onto the arms renderer and parents the gun
+  model to the animated `weapon_root` bone at the converted `Eder22_gripPoint` offset
+  `(1.9094, 0, 2.252)` (grip local Unity `(0,-0.0572,-0.0485)` -> s&box inches), so the
+  hands grip the gun from the BONELAB grip point.
+- **Animations**: `BonelabWeaponViewModel : BaseWeaponModel` points `Renderer` at the arms
+  renderer and triggers graph params (`b_attack`, `b_attack_dry`, `b_reload`,
+  `b_reload_finish`, plus `b_empty`/`reload_duration` on reload like sandbox `ViewModel`).
+  Verified sampling `weapon_root` during play: fire kicked 1.9 in / 9.8 deg and recovered;
+  reload swung 3.3 in / 43 deg over ~1.1 s and returned.
+- **Crosshair**: `Bonelab1911Weapon.DrawCrosshair` draws a simple four-tick cross with centre
+  dot (white when `CanPrimaryAttack()`, red otherwise, `BlendMode.Lighten`). Confirmed live in
+  the play window.
+- Ammo remains `ammo/9mm.ammo`; audio unchanged. Verified in play (sandbox scene): pickup
+  equips weapon, viewmodel arms + BONELAB 1911 render with yellow slide and no hint blocks,
+  crosshair draws, fire/reload sound + animations + ammo update (7->6, reload restores 7).

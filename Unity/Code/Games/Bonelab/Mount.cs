@@ -185,7 +185,11 @@ public sealed class Mount : GameMount
 
 	internal override float MapLightScale => 0.2f;
 
-	internal override int IndexRevision => 7;
+	internal override int IndexRevision => 8;
+
+	/// <summary>BONELAB guns draw large yellow VR hint blocks with this material; never include them in models.</summary>
+	internal override bool IsMarker( string material ) =>
+		base.IsMarker( material ) || string.Equals( material, "mat_highlight_gun_helper", StringComparison.OrdinalIgnoreCase );
 
 	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) =>
 		MapLogic.Build( levels, bodies );

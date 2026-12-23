@@ -66,6 +66,25 @@ public sealed class Bonelab1911Weapon : BaseCombatWeapon
 		base.OnReloadFinished();
 		Play( MagInSound, true );
 	}
+
+	/// <summary>Basic four-tick crosshair with a centre dot, red while empty/reloading/on cooldown.</summary>
+	public override void DrawCrosshair( Painter painter, Vector2 center )
+	{
+		using var scope = painter.Scope();
+		painter.BlendMode = BlendMode.Lighten;
+		painter.Stroke = Stroke.None;
+		painter.Fill = CanPrimaryAttack() ? CrosshairCanShoot : CrosshairNoShoot;
+
+		const float gap = 3f;
+		const float length = 5f;
+		const float thickness = 2f;
+		float half = thickness * 0.5f;
+		painter.Rect( new Rect( center.x - gap - length, center.y - half, length, thickness ) );
+		painter.Rect( new Rect( center.x + gap, center.y - half, length, thickness ) );
+		painter.Rect( new Rect( center.x - half, center.y - gap - length, thickness, length ) );
+		painter.Rect( new Rect( center.x - half, center.y + gap, thickness, length ) );
+		painter.Circle( center, 1.25f );
+	}
 }
 
 /// <summary>Loads a mounted BONELAB weapon model into a renderer and optional model collider.</summary>
@@ -101,6 +120,108 @@ public sealed class BonelabWeaponLoader : Component
 	}
 }
 
+/// <summary>
+/// First-person rig shared with sandbox's own 1911: loads the first-person arms model, drives it with
+/// the 1911 arm/reload/deploy animation graph and anchors the BONELAB gun to the animated weapon root
+/// using the BONELAB prefab's Eder22_gripPoint offset.
+/// </summary>
+public sealed class BonelabFirstPersonArms : Component
+{
+	[Property] public SkinnedModelRenderer Renderer { get; set; }
+	[Property] public GameObject GunRoot { get; set; }
+	[Property] public string ArmsModel { get; set; } = "weapons/shared/first_person/v_first_person_arms_human.vmdl";
+	[Property] public string AnimGraph { get; set; } = "weapons/colt1911/animations/colt1911.ag";
+	// Gun offset in weapon-root bone space: puts the BONELAB Eder22_gripPoint (converted from Unity
+	// prefab metres to s&box model inches) at the animated weapon root, with the gun facing forward.
+	[Property] public Vector3 GunAnchorPosition { get; set; } = new( 1.9094f, 0f, 2.252f );
+	[Property] public Rotation GunAnchorRotation { get; set; } = Rotation.Identity;
+
+	bool attached;
+
+	protected override void OnAwake()
+	{
+		if ( !Renderer.IsValid() ) return;
+
+		if ( !string.IsNullOrEmpty( ArmsModel ) )
+		{
+			var model = Model.Load( ArmsModel );
+			if ( model is not null && model.IsValid() )
+				Renderer.Model = model;
+			else
+				Log.Warning( $"[BONELAB] Could not load first-person arms {ArmsModel}." );
+		}
+
+		if ( !string.IsNullOrEmpty( AnimGraph ) )
+		{
+			var graph = Sandbox.Animation.Graph.Load( AnimGraph );
+			if ( graph is not null && graph.IsValid() )
+			{
+				Renderer.UseAnimGraph = true;
+				Renderer.Animation.Graph = graph;
+			}
+			else
+			{
+				Log.Warning( $"[BONELAB] Could not load weapon animation graph {AnimGraph}." );
+			}
+		}
+	}
+
+	protected override void OnUpdate() => TryAttach();
+
+	protected override void OnPreRender() => TryAttach();
+
+	void TryAttach()
+	{
+		if ( attached || !Renderer.IsValid() || !GunRoot.IsValid() ) return;
+		var weaponRoot = Renderer.GetBoneObject( "weapon_root" );
+		if ( !weaponRoot.IsValid() ) return;
+
+		GunRoot.Parent = weaponRoot;
+		GunRoot.LocalPosition = GunAnchorPosition;
+		GunRoot.LocalRotation = GunAnchorRotation;
+		attached = true;
+	}
+}
+
+/// <summary>Drives the first-person 1911 arm graph from the weapon model's standard animation hooks.</summary>
+public sealed class BonelabWeaponViewModel : BaseWeaponModel
+{
+	public override void OnDeploy()
+	{
+		base.OnDeploy();
+		if ( Renderer?.Animation.Graph is not null )
+			Renderer.Animation.Parameters.TrySet( "b_empty", GetComponentInParent<BaseCombatWeapon>()?.Clip1 == 0 );
+	}
+
+	public override void OnAttack( Vector3? hitPoint = null, Vector3? origin = null )
+	{
+		base.OnAttack( hitPoint, origin );
+
+		// Muzzle flash particles default to world space; keep first-person flashes attached through recoil and sway.
+		if ( MuzzleGameObject.IsValid() )
+		{
+			foreach ( var effect in MuzzleGameObject.GetComponentsInChildren<ParticleEffect>( true ) )
+				effect.LocalSpace = 1.0f;
+		}
+	}
+
+	public override void OnReloadStart()
+	{
+		if ( Renderer?.Animation.Graph is not null )
+		{
+			var parameters = Renderer.Animation.Parameters;
+			var weapon = GetComponentInParent<BaseCombatWeapon>();
+			parameters.TrySet( "b_empty", weapon?.Clip1 == 0 );
+			if ( weapon is not null )
+			{
+				var duration = weapon.IncrementalReloading && weapon.ReloadStartTime > 0f ? weapon.ReloadStartTime : weapon.ReloadTime;
+				parameters.TrySet( "reload_duration", duration );
+			}
+			parameters.TryTrigger( "b_reload" );
+		}
+	}
+}
+
 internal enum BonelabWeaponPrefabKind
 {
 	Weapon,
@@ -115,8 +236,6 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 	// Model-space attachment points converted from the 1911 prefab's FirePoint / EjectPoint transforms.
 	static readonly Vector3 Muzzle = new( 4.26f, 0f, 0.35f );
 	static readonly Vector3 Eject = new( -1.106f, 0f, 0.319f );
-	// First-person placement relative to the camera (forward, right, down).
-	static readonly Vector3 ViewOffset = new( 16f, -5.0f, -3.5f );
 
 	PrefabFile prefab;
 
@@ -138,8 +257,8 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 			switch ( kind )
 			{
 				case BonelabWeaponPrefabKind.Weapon: BuildWeapon( root ); break;
-				case BonelabWeaponPrefabKind.ViewModel: BuildModel( root, true ); break;
-				case BonelabWeaponPrefabKind.WorldModel: BuildModel( root, false ); break;
+				case BonelabWeaponPrefabKind.ViewModel: BuildViewModel( root ); break;
+				case BonelabWeaponPrefabKind.WorldModel: BuildWorldModel( root ); break;
 			}
 		}
 
@@ -214,24 +333,57 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 		weapon.WorldModelPrefab = GameObject.GetPrefab( "mount://bonelab/entities/weapons/parts/1911_wm.prefab" );
 	}
 
-	static void BuildModel( GameObject root, bool viewModel )
+	static void BuildViewModel( GameObject root )
 	{
-		root.Name = viewModel ? "1911_vm" : "1911_wm";
-		root.NetworkMode = viewModel ? NetworkMode.Never : NetworkMode.Never;
+		root.Name = "1911_vm";
+		root.NetworkMode = NetworkMode.Never;
 
-		var weaponModel = root.AddComponent<BaseWeaponModel>();
-		var model = new GameObject( root, true, "model" ) { LocalPosition = viewModel ? ViewOffset : Vector3.Zero };
+		// First-person arms driven by the 1911 animation graph (deploy, fire, dry fire, reload).
+		var hands = new GameObject( root, true, "hands" );
+		var handsRenderer = hands.AddComponent<SkinnedModelRenderer>( false );
+		handsRenderer.Enabled = true;
+		handsRenderer.UseAnimGraph = true;
+		handsRenderer.CreateBoneObjects = true;
+		handsRenderer.RenderOptions.Game = false;
+		handsRenderer.RenderOptions.Overlay = true;
+		handsRenderer.RenderOptions.Bloom = false;
+		handsRenderer.RenderOptions.AfterUI = false;
+		handsRenderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+
+		var model = new GameObject( root, true, "model" );
 		var renderer = model.AddComponent<SkinnedModelRenderer>( false );
 		renderer.UseAnimGraph = false;
 		renderer.Enabled = false;
-		if ( viewModel )
-		{
-			renderer.RenderOptions.Game = false;
-			renderer.RenderOptions.Overlay = true;
-			renderer.RenderOptions.Bloom = false;
-			renderer.RenderOptions.AfterUI = false;
-			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
-		}
+		renderer.RenderOptions.Game = false;
+		renderer.RenderOptions.Overlay = true;
+		renderer.RenderOptions.Bloom = false;
+		renderer.RenderOptions.AfterUI = false;
+		renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+
+		var loader = model.AddComponent<BonelabWeaponLoader>();
+		loader.BoundMount = "bonelab";
+		loader.ModelPath = WeaponModel;
+		loader.Renderer = renderer;
+
+		var weaponModel = root.AddComponent<BonelabWeaponViewModel>();
+		weaponModel.Renderer = handsRenderer;
+		AddAttachments( model, weaponModel );
+
+		var arms = root.AddComponent<BonelabFirstPersonArms>();
+		arms.Renderer = handsRenderer;
+		arms.GunRoot = model;
+	}
+
+	static void BuildWorldModel( GameObject root )
+	{
+		root.Name = "1911_wm";
+		root.NetworkMode = NetworkMode.Never;
+
+		var weaponModel = root.AddComponent<BaseWeaponModel>();
+		var model = new GameObject( root, true, "model" );
+		var renderer = model.AddComponent<SkinnedModelRenderer>( false );
+		renderer.UseAnimGraph = false;
+		renderer.Enabled = false;
 
 		var loader = model.AddComponent<BonelabWeaponLoader>();
 		loader.BoundMount = "bonelab";

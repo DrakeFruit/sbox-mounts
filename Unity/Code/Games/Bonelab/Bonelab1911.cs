@@ -158,10 +158,109 @@ internal sealed class Bonelab1911PartModelLoader( ObjectRef root, string part ) 
 	}
 }
 
+/// <summary>
+/// Shared math for seating a BONELAB weapon model in s&amp;box's first-person animation rig.
+/// </summary>
+public static class BonelabFirstPersonGrip
+{
+	public const float Scale = 39.37f;
+	public const float HandScale = 1.3f;
+
+	/// <summary>
+	/// BONELAB hand-local coordinates are reflected into sbox hand_R space (Unity is left-handed;
+	/// sbox hand_R has X=fingers, Y=index side, Z=normal) and scaled for the larger sbox hand mesh.
+	/// </summary>
+	public static Vector3 RightHandle( float x, float y, float z ) => new Vector3( x, -z, -y ) * (Scale * HandScale);
+
+	/// <summary>Rotation of the sbox hand_R bone in a weapon grip point's local frame.</summary>
+	public static readonly Rotation GripHandRotation = new Rotation( 0.5f, 0.5f, -0.5f, 0.5f ).Normal;
+
+	/// <summary>
+	/// Builds the gun-to-hand_R transform from the weapon's grip point (gun local), the reflected
+	/// right-hand handle position (hand local) and a per-weapon alignment rotation around the grip.
+	/// </summary>
+	public static Transform GunInHand( Transform gripPoint, Vector3 rightHandle, Rotation gripAlignment )
+	{
+		var gripInHand = new Transform( rightHandle, GripHandRotation.Inverse );
+		var unaligned = gripInHand.ToWorld( gripPoint.ToLocal( Transform.Zero ) );
+		// Rotate around the grip point so the gun stays seated in the palm.
+		var pivot = gripPoint.Position;
+		var movedOrigin = pivot - gripAlignment * pivot;
+		return new Transform( unaligned.PointToWorld( movedOrigin ), unaligned.Rotation * gripAlignment );
+	}
+}
+
+/// <summary>
+/// Runs s&amp;box's authored first-person hand animation graph without drawing the arms mesh, so any
+/// BONELAB weapon parented to the animated hand_R bone keeps the authored sway, recoil and reload
+/// motion without per-gun hand retargeting.
+/// </summary>
+public sealed class BonelabHiddenFirstPersonArms : Component
+{
+	[Property] public SkinnedModelRenderer Renderer { get; set; }
+	[Property] public string ArmsModel { get; set; } = "weapons/shared/first_person/v_first_person_arms_human.vmdl";
+	[Property] public string GraphPath { get; set; } = "weapons/colt1911/animations/colt1911.ag";
+
+	public bool Ready { get; private set; }
+
+	protected override void OnAwake() => Setup();
+
+	/// <summary>Loads the hidden arms rig and authored graph. Idempotent and safe to call from weapon hooks.</summary>
+	public bool Setup()
+	{
+		if ( Ready ) return true;
+		if ( !Renderer.IsValid() ) return false;
+
+		var model = Model.Load( ArmsModel );
+		if ( model is null || !model.IsValid() )
+		{
+			Log.Warning( $"[BONELAB] Could not load hidden first-person arms model {ArmsModel}." );
+			return false;
+		}
+
+		var useGraph = !string.IsNullOrEmpty( GraphPath );
+		Sandbox.Animation.Graph graph = null;
+		if ( useGraph )
+		{
+			graph = Sandbox.Animation.Graph.Load( GraphPath );
+			if ( graph is null || !graph.IsValid() )
+			{
+				Log.Warning( $"[BONELAB] Could not load authored first-person animation graph {GraphPath}." );
+				return false;
+			}
+		}
+
+		Renderer.Model = model;
+		Renderer.UseAnimGraph = graph is not null;
+		Renderer.CreateBoneObjects = true;
+		Renderer.Enabled = true;
+		// Keep ticking for animation, but take the arms off every draw layer.
+		Renderer.RenderOptions.Game = false;
+		Renderer.RenderOptions.Overlay = false;
+		Renderer.RenderOptions.Bloom = false;
+		Renderer.RenderOptions.AfterUI = false;
+		Renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+		if ( graph is not null ) Renderer.Animation.Graph = graph;
+		Ready = true;
+		return true;
+	}
+
+	/// <summary>Parents the gun to the animated hand_R bone at the supplied gun-in-hand transform.</summary>
+	public bool AttachGun( GameObject gunRoot, Transform gunInHand )
+	{
+		if ( !Setup() || !gunRoot.IsValid() ) return false;
+		var hand = Renderer.GetBoneObject( "hand_R" );
+		if ( !hand.IsValid() ) return false;
+		gunRoot.Parent = hand;
+		gunRoot.LocalTransform = gunInHand;
+		return true;
+	}
+}
+
 /// <summary>Constants decoded from the BONELAB 1911 prefab: grips, hand poses and the original 1911 slide clips.</summary>
 internal static class Bonelab1911Data
 {
-	public const float Scale = 39.37f;
+	public const float Scale = BonelabFirstPersonGrip.Scale;
 
 	static Vector3 Pos( float x, float y, float z ) => new Vector3( z, -x, y ) * Scale;
 	static Rotation Rot( float x, float y, float z, float w ) => new Rotation( -z, x, -y, w ).Normal;
@@ -208,17 +307,8 @@ internal static class Bonelab1911Data
 		return ( t3 - 2f * t2 + t ) * m0 + ( -2f * t3 + 3f * t2 ) + ( t3 - t2 ) * m1;
 	}
 
-	/// <summary>
-	/// BONELAB hand-local coordinates must be reflected into the sbox arm rig: the Unity rig is
-	/// left-handed and sbox hand_R has X=fingers, Y=index side, Z=normal. The right-hand handle of
-	/// BONELAB's Glock pose[0] (meters) is scaled to fit the larger sbox first-person hand mesh.
-	/// </summary>
-	public const float HandScale = 1.3f;
-	static Vector3 RightHandBone( float x, float y, float z ) => new Vector3( x, -z, -y ) * (Scale * HandScale);
-	public static readonly Vector3 RightHandlePos = RightHandBone( 0.056159183f, 0.034200344f, -0.02258204f );
-
-	// Rotation of the sbox hand_R bone in the grip point's local frame.
-	public static readonly Rotation GripHandRotation = new Rotation( 0.5f, 0.5f, -0.5f, 0.5f ).Normal;
+	// Right-hand handle of BONELAB's Glock pose[0] (meters), reflected for sbox hand_R space.
+	public static readonly Vector3 RightHandlePos = BonelabFirstPersonGrip.RightHandle( 0.056159183f, 0.034200344f, -0.02258204f );
 
 	/// <summary>
 	/// Removes the ~9 deg upward pitch and ~11 deg roll the BONELAB Glock hand-pose handle gives the
@@ -226,28 +316,18 @@ internal static class Bonelab1911Data
 	/// </summary>
 	static readonly Rotation GripAlignment = new Rotation( 0.10052f, 0.07755f, 0.01957f, 0.99172f ).Normal;
 
-	static Transform ComputeGunInHand()
-	{
-		var gripInHand = new Transform( RightHandlePos, GripHandRotation.Inverse );
-		var unaligned = gripInHand.ToWorld( GripPoint.ToLocal( Transform.Zero ) );
-		// Rotate around the grip point so the gun stays seated in the palm.
-		var pivot = GripPoint.Position;
-		var movedOrigin = pivot - GripAlignment * pivot;
-		return new Transform( unaligned.PointToWorld( movedOrigin ), unaligned.Rotation * GripAlignment );
-	}
-
 	/// <summary>Gun model transform relative to the animated right hand_R bone from the BONELAB grip.</summary>
-	public static readonly Transform GunInHand = ComputeGunInHand();
+	public static readonly Transform GunInHand = BonelabFirstPersonGrip.GunInHand( GripPoint, RightHandlePos, GripAlignment );
 }
 
 /// <summary>
-/// Plays s&amp;box's authored 1911 first-person arm animation graph on the first-person arms, seats the
-/// BONELAB 1911 in the animated right hand using BONELAB's grip data, and drives the original BONELAB
-/// 1911 slide/magazine parts with the real SlidePull / SlideReturn / SlideLocked timings.
+/// Runs s&amp;box's authored 1911 first-person arm animation graph on a hidden rig (the arms mesh is not
+/// drawn), seats the BONELAB 1911 on its animated right hand using BONELAB's grip data, and drives the
+/// original BONELAB 1911 slide/magazine parts with the real SlidePull / SlideReturn / SlideLocked timings.
 /// </summary>
 public sealed class BonelabWeaponViewModel : BaseWeaponModel
 {
-	[Property] public SkinnedModelRenderer ArmsRenderer { get; set; }
+	[Property] public BonelabHiddenFirstPersonArms HiddenArms { get; set; }
 	[Property] public GameObject GunRoot { get; set; }
 	[Property] public GameObject SlidePart { get; set; }
 	[Property] public GameObject MagazinePart { get; set; }
@@ -289,8 +369,6 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 		if ( handle.IsValid() ) handle.SpacialBlend = 0;
 	}
 
-	bool ready;
-
 	Transform MagInserted => new( MagazinePosition, Rotation.FromAxis( Vector3.Up, MagazineYaw ) * Rotation.FromAxis( Vector3.Left, MagazineTilt ) );
 	Vector3 MagDropDirection => new Vector3( -0.32f, 0f, -1f ).Normal;
 	const float MagDropDistance = 1.8f;
@@ -301,43 +379,12 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 	{
 		base.OnAwake();
 		weapon = GetComponentInParent<Bonelab1911Weapon>();
-		if ( !ArmsRenderer.IsValid() ) return;
-
-		var armsModel = Model.Load( "weapons/shared/first_person/v_first_person_arms_human.vmdl" );
-		if ( armsModel is null || !armsModel.IsValid() )
-		{
-			Log.Warning( "[BONELAB] Could not load first-person arms model." );
-			return;
-		}
-
-		ArmsRenderer.Model = armsModel;
-		ArmsRenderer.UseAnimGraph = true;
-		var graph = Sandbox.Animation.Graph.Load( "weapons/colt1911/animations/colt1911.ag" );
-		if ( graph is not null && graph.IsValid() )
-		{
-			ArmsRenderer.Animation.Graph = graph;
-			ArmsRenderer.Enabled = true;
-			ready = true;
-		}
-		else
-		{
-			Log.Warning( "[BONELAB] Could not load the 1911 authored arm animation graph." );
-		}
+		HiddenArms?.Setup();
 		if ( MagazinePart.IsValid() )
 			MagazinePart.LocalTransform = MagInserted;
 	}
 
 	bool gunAttached;
-
-	void AttachGun()
-	{
-		if ( gunAttached || !ArmsRenderer.IsValid() || !GunRoot.IsValid() ) return;
-		var hand = ArmsRenderer.GetBoneObject( "hand_R" );
-		if ( !hand.IsValid() ) return;
-		GunRoot.Parent = hand;
-		GunRoot.LocalTransform = Bonelab1911Data.GunInHand;
-		gunAttached = true;
-	}
 
 	public override void OnDeploy()
 	{
@@ -388,9 +435,10 @@ public sealed class BonelabWeaponViewModel : BaseWeaponModel
 
 	protected override void OnPreRender()
 	{
-		if ( !ready ) return;
+		if ( !HiddenArms.IsValid() || !HiddenArms.Setup() ) return;
 		float now = Time.Now;
-		AttachGun();
+		if ( !gunAttached && GunRoot.IsValid() && HiddenArms.AttachGun( GunRoot, Bonelab1911Data.GunInHand ) )
+			gunAttached = true;
 		UpdateSlide( now );
 		UpdateReload( now );
 	}
@@ -640,14 +688,10 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 
 		var handsGo = new GameObject( rig, true, "hands" );
 		var arms = handsGo.AddComponent<SkinnedModelRenderer>( false );
-		arms.Enabled = true;
-		arms.UseAnimGraph = true;
-		arms.CreateBoneObjects = true;
-		arms.RenderOptions.Game = false;
-		arms.RenderOptions.Overlay = true;
-		arms.RenderOptions.Bloom = false;
-		arms.RenderOptions.AfterUI = false;
-		arms.RenderType = ModelRenderer.ShadowRenderType.Off;
+		var hiddenArms = handsGo.AddComponent<BonelabHiddenFirstPersonArms>( false );
+		hiddenArms.Renderer = arms;
+		hiddenArms.ArmsModel = "weapons/shared/first_person/v_first_person_arms_human.vmdl";
+		hiddenArms.GraphPath = "weapons/colt1911/animations/colt1911.ag";
 
 		var gun = new GameObject( rig, true, "gun" );
 		gun.LocalPosition = comp.GunLocalPosition;
@@ -660,7 +704,7 @@ internal sealed class Bonelab1911PrefabLoader( BonelabWeaponPrefabKind kind ) : 
 		var magazine = AddPart( gun, "magazine", "models/mag_1911" );
 
 		comp.Renderer = arms;
-		comp.ArmsRenderer = arms;
+		comp.HiddenArms = hiddenArms;
 		comp.GunRoot = gun;
 		comp.SlidePart = slide;
 		comp.MagazinePart = magazine;

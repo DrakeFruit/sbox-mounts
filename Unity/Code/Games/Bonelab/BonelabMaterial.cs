@@ -6,6 +6,7 @@ internal static class BonelabMaterial
 	public static Material Create( GameMount mount, string path, MaterialData data, string key )
 	{
 		if ( key == "skycubemap" ) return CreateSkyCubemap( mount, path, data );
+		if ( key == "nullshader" ) return CreateNullMan( mount, path, data );
 		if ( key.StartsWith( "holographicwall", StringComparison.Ordinal ) ) return CreateHoloWall( mount, path, data );
 
 		var material = Material.Create( path, "shaders/unity/standard.shader" );
@@ -30,7 +31,8 @@ internal static class BonelabMaterial
 		material.SetFeature( "F_TRANSLUCENT", translucent ? 1 : 0 );
 		material.SetFeature( "F_ADDITIVE", additive ? 1 : 0 );
 		material.SetFeature( "F_ALPHA_TEST", !translucent && ( Has( "_ALPHATEST_ON" ) || litmas && data.Float( "_AlphaClip" ) != 0 ) ? 1 : 0 );
-		material.SetFeature( "F_RENDER_BACKFACES", unlit || data.Float( "_Cull", 2 ) == 0 ? 1 : 0 );
+		// Only particles are inherently double sided. Inverted meshes such as the void sphere rely on backface culling.
+		material.SetFeature( "F_RENDER_BACKFACES", key.Contains( "particle", StringComparison.Ordinal ) || data.Float( "_Cull", 2 ) == 0 ? 1 : 0 );
 
 		var slot = data.Textures.ContainsKey( "_BaseMap" ) ? "_BaseMap" : "_MainTex";
 		material.SetTexture( mount, "g_tColor", data, slot );
@@ -64,6 +66,23 @@ internal static class BonelabMaterial
 			var emissionColor = data.Color( "_EmissionColor", Color.Black ).ToVector() * data.Float( "_Emission", 1 );
 			material.Set( "g_vEmissionColor", emissionColor );
 		}
+		return material;
+	}
+
+	/// <summary>BONELAB's "Null Man" shader used by the Null Body: orange base texture plus the tiled triangle wire overlay.</summary>
+	static Material CreateNullMan( GameMount mount, string path, MaterialData data )
+	{
+		var material = Material.Create( path, "shaders/bonelab/nullman.shader" );
+		material.SetTexture( mount, "g_tColor", data, "_BaseMap" );
+		material.SetTransform( data, "_BaseMap" );
+		material.Set( "g_vMainColor", data.Color( "_BaseColor", Color.White ).ToLinear() );
+		material.Set( "g_tWire", mount.LoadTexture( data.Texture( "_WireColor" ) ) ?? Texture.White );
+		material.Set( "g_tHitRamp", mount.LoadTexture( data.Texture( "_HitRamp" ) ) ?? Texture.White );
+		material.Set( "g_flWireScale", data.Float( "_WireScale", 3f ) );
+		material.Set( "g_flWireBoost", 1.35f );
+		material.Set( "g_flWireOpacity", 1f );
+		material.Set( "g_flMetalness", data.Float( "_Metallic", 0.567f ) );
+		material.Set( "g_flRoughness", 1f - data.Float( "_Smoothness", 0.251f ) );
 		return material;
 	}
 

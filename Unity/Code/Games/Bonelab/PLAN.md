@@ -386,8 +386,25 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
     toggles floors, side call buttons trigger via the toggle graph, and a dynamic striker
     physically compresses and triggers a button. Descent and Mine Dive carts start at
     rest and their cart-mounted buttons follow the cart; Descent's cart moves on E.
-    Still unsupported: `CartMultiStop` (BONELAB Hub), `DoorControl`, most logic-gate
-    nodes, and non-cart event targets (SFX, level jumps, achievements, SetActive).
+  - **Doors (done 2026-12-22)**: `DoorControl` doors are rebuilt as real `HingeJoint`
+    doors (`MapDoor`) with the Unity angular limits, soft closing spring
+    (`Frequency` ≈0.5–0.65 Hz, α=~1.2 on the hinge motor), lock limits (±0.25°),
+    paired-door lock propagation, and E-key interaction (unlocks and swings open).
+    Event calls to DoorControl (`KEYLOCKUNLOCK`, `BREAKLOCK`, `DOORBROKEN`, `Open`)
+    route through the same graph call encoding as Carts. Auto-configured connected
+    anchors (`AutoConfigureConnectedAnchor`) now use coincident joint frames at build
+    time, which also fixes door lock/handle bodies being pulled onto the door hinge.
+    Door leaves and lock bodies ignore static level geometry and other door parts via
+    collision-rule tags so they do not jam on frames. `LinearJoint` VoidLogic nodes and
+    `XorNode` are parsed; `MapLinearJoint` drives the door's SliderJoint target from
+    graph voltage (0–1 → min/max position) for airlock/powered sliding doors. Verified
+    Halfway Park double doors: E unlocks/swings ~30° and spring returns closed; dynamic
+    striker physically pushes a door open; Descent's 4 airlock sliding doors load,
+    rest at 0 and move ~1.8 m when their target is driven. `KEYLOCKUNLOCK` routing is
+    wired; maps whose unlocking button is on an inactive object (e.g. 04minedive's
+    door button) intentionally have no button. Still unsupported: `CartMultiStop`
+    (BONELAB Hub), `SlidingDoors`, most logic-gate/sensor nodes, and non-cart/door
+    event targets (SFX, level jumps, achievements, SetActive).
 
 ## 7. Risks / unknowns
 
@@ -486,3 +503,101 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
 3. Build/test: can the local Linux s&box install/sbox-cli be used to compile and test the
    Unity mount project, or is verification on a Windows s&box staging machine?
 4. Include the small `backlot_*` SDK test content, or ignore it?
+
+## 11. Hub doors, elevators, fog and surfaces (2026-12-22, uncommitted)
+
+- **Hub mode/level-select work removed**: the world-space level-select UI, mode-door
+  portals and scene-transition flow were scrapped per user request; focus is in-map
+  doors/elevators.
+- **`slideDoor_A/B` elevator doors (Hub)**: added `MapPryDoor` to the four slider leaves;
+  E ("Pry door") opens the whole chained door group (outer leaves slide out, inner leaves
+  keep their authored offset, opening the centre; `CloseDoor` restores rest targets).
+  The sliders stay free/motor-disabled so physics tools/physgun can pull the leaves.
+  Verified in Hub: E on `slideDoor_B` at (64, 342, 50) opens all four leaves into the
+  walkable centre gap; player spawns facing the door with the E prompt.
+- **Quarantine blast doors**: `MapBlastDoor` + `MapBlastDoorLeaf` identify the unpowered
+  `BigDoorLeft/Right` pair at (1338, 2106, -79). Authored pose is closed; the slider's
+  zero target is open (6 m total gap). The two `Skip_button_RB` MapButtons within 260
+  units trigger `OpenOnce` (E or physical press). Verified: both buttons open the doors
+  once via the slider motor.
+- **ExitTrigger blast doors**: added `TriggerLogicNode` (BoxCollider trigger volumes
+  tested against local player position) and velocity-mode `MapLinearJoint`
+  (`VaryVelocity`, min/max velocity). Unpowered velocity joints return to their rest
+  target; powered joints drive at max open velocity with `MaxForce` set (sbox default
+  was 0, so nothing moved before). Verified: entering ExitTrigger at (2598, 5476, 1378)
+  slides the pair at (2755/2441, 5474, 1141) open at 0.5 m/s; leaving closes them.
+- **Funicular / Akira elevator (Hub)**: `FunicularController` is parsed as a cart alias
+  for its `Cart` component; event calls to `CartForwards/CartBackwards/CartGo` map to
+  the cart `GoForward/GoBackward/Go` actions. Verified pressing call buttons near the
+  Funicular at (2519, 3647, 41) starts the cart moving along its diagonal track.
+- **CartMultiStop elevator**: new `MapCartMultiStop` reads `maxSpeed`, `floorTransforms`
+  and computes three slider targets from the authored floors. Event calls now preserve
+  the first int argument (`Go(int 0..2)`) and route to the lift (`GoForward/Backward/
+  Reset`). Verified: `Go(2)`/top-floor call button moves the lift at (2287, 3107, 89)
+  between its three floors; floor 0 is the top stop.
+- **Fog**: `RenderSettingsData` now reads Unity fog mode/density; `MapLoader.BuildFog`
+  adds the engine `Fog` camera post-process (replacing the never-triggered linear-only
+  `GradientFog` path). Uses authored RenderSettings fog whether or not `m_Fog` was
+  serialized on: linear -> Distance range, Exp -> Exponential attenuation = 1/density,
+  Exp2 -> Distance ramp with sqrt(3)/density end and 0.8 exponent. Maps whose fog is
+  Unity's untouched default (0.5 gray / 0.01 / 300) get a subtle ambient-palette haze
+  fallback. Verified visually in Hub/Halfway Park/Gun Range. Note: BONELAB stores no
+  per-zone fog values in scene scripts (`ZoneAmbience` is audio only); fog is scene-level
+  authored + fallback. `BakedVolumetricArea` light-shaft boxes are not reproduced yet.
+- **Surfaces**: `Mount.SurfaceName` maps BONELAB physic materials to stock s&box
+  surfaces: `static_steel`/`dynamic_gun`/`dynamic_body` -> metal, `static_woodFloor`/
+  `dynamic_woodCrate` -> wood, `static_carpet` -> fabric, `static_dirt` -> dirt,
+  `static_slipNSlide` -> slippy_wheels, `dynamic_glass` -> glass,
+  `dynamic_cardboardBox` -> cardboard, default/concrete -> default (whose footsteps
+  are already concrete). Static geometry physics groups are keyed by these names.
+
+## 12. Basic Null Body NPC (2026-12-22, uncommitted)
+
+- Followed the Half-Life 2 mount's mounted-NPC pattern: a prefab registered with the
+  mount at `mount://bonelab/entities/npcs/nullbody.prefab`, tagged `npc` so the spawn
+  menu NPC tab lists it. `GameMount` now has an `AddExtraResources` hook for mounts to
+  register gameplay prefabs; BONELAB registers `NullBodyNpcPrefabLoader`.
+- **Prefab** (`NullBodyNpc.cs`): root tagged `npc` with `NullBodyNpc : BaseNpc`
+  (sandbox NPC stack: health/damage/knockdown/death/ragdoll), `AnimationLayer`,
+  `SpeechLayer`, `SensesLayer`, kinematic hull `Rigidbody` (MotionEnabled=false,
+  pitch/roll locked, damping), `model` child with `SkinnedModelRenderer` +
+  `ModelHitboxes` + `BonelabMountedModel`, and a `collider` child with a 28x28x70
+  box hull. `NullBodyNpc` uses Faction Enemy and idles with `IdleSchedule` (no
+  movement/walk NavMeshAgent yet).
+- **Mounted model loading**: `BonelabMountedModel` (analogous to HL2's
+  `MountedModel`) loads `mount://bonelab/characters/char_voidNullmen.vmdl`
+  asynchronously, assigns the renderer, and propagates the model to the NPC's carried
+  `ModelPhysics` ragdoll (plus root body mass = sum of parts).
+- **Ragdoll**: enabled `Mount.GenerateRagdolls` for BONELAB. `char_voidNullmen.vmdl`
+  now builds with 19 generated physics parts / 18 joints (capsules fitted to skin
+  weights per bone). Verified in play: NPC stands idling with `ModelPhysics` disabled
+  (0 bodies); killing it (Health=0) triggers BaseNpc's ragdoll, which collapses to the
+  ground with 19 active bodies (~230 kg) and is tagged `ragdoll`/`removable`.
+- **Null Man shader**: new `Assets/shaders/bonelab/nullman.shader`, routed from
+  `BonelabMaterial.Create` for shader key `nullshader`. Uses the original
+  `void_nullMen_BaseColor` orange suit texture plus `_WireColor` (triangle_tile) tiled at
+  `_WireScale`, wire emission/glow, metallic/smoothness from the material. Verified in
+  play: Null Body now renders orange with the white/orange triangle wire overlay
+  instead of flat standard orange. Hit-ramp/displacement/cubemap parts are not yet
+  emulated.
+
+## 13. Null Body animations (2026-12-22, uncommitted)
+
+- BONELAB's Null Body renderer (`char_voidNullmen`) has an Animator with a humanoid
+  Avatar but no controller; its humanoid animation clips live on the sibling puppet
+  target rig `brettEnemy@neutral` (`AnimatorController` `powerlegs_animcontroller`).
+- `CharacterBuilder` now, when a character's Animator has no controller, asks the mount
+  for an animation-controller source (`GameMount.FindAnimationController`); BONELAB
+  returns a sibling rig with an AnimatorController. The clips are retargeted to the
+  character's own Avatar.
+- `char_voidNullmen.vmdl` now builds with **52 animation clips** (IdleForBlend, Idle2,
+  Fists_Idle, loco_walkF/B, Crouch_*, Death_*, GetUpFrom*, Fists_Punch_L/R, taunts,
+  Waving, Salute_01, etc.) alongside its 19-part generated ragdoll.
+- `BonelabMountedModel` now plays a looping static animation after load, configurable via
+  its `Animation` property (default `IdleForBlend`); the prefab metadata also uses
+  `PreviewSequence = IdleForBlend`. Verified in play: Null Body stands in a natural
+  arms-down idle loop instead of the rest A-pose, and still collapses into its 19-body
+  ragdoll on death.
+- Active ragdoll/PuppetMaster behaviour is deferred until the user provides the
+  community s&box extension; current setup exposes the animated skeleton + ragdoll
+  `ModelPhysics` for it to drive.

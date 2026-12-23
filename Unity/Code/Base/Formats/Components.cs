@@ -305,6 +305,8 @@ internal sealed class RenderSettingsData
 	public bool HasFog { get; }
 	public Color FogColor { get; }
 	public bool IsLinearFog { get; }
+	public int FogMode { get; }
+	public float FogDensity { get; }
 	public float FogStart { get; }
 	public float FogEnd { get; }
 	public ObjectRef Skybox { get; }
@@ -319,8 +321,9 @@ internal sealed class RenderSettingsData
 		HasFog = reader.Bool();
 		reader.Align();
 		FogColor = reader.Color();
-		IsLinearFog = reader.Int32() == 1;
-		reader.Skip( 4 ); // density
+		FogMode = reader.Int32();
+		IsLinearFog = FogMode == 1;
+		FogDensity = reader.Single();
 		FogStart = reader.Single();
 		FogEnd = reader.Single();
 		reader.Skip( 48 + 8 + 16 ); // ambient intensity and mode, shadow colour

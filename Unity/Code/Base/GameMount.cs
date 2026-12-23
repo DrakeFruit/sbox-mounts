@@ -70,9 +70,13 @@ public abstract class GameMount : BaseGameMount
 			if ( loader is ModelLoader model ) OnModel( context, asset, name, entry.Parent, model );
 		}
 
+		AddExtraResources( context );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
+	/// <summary>Registers additional mounted resources, such as gameplay prefabs built from converted content.</summary>
+	internal virtual void AddExtraResources( MountContext context ) { }
 
 	static string SafeName( string name )
 	{
@@ -123,6 +127,8 @@ public abstract class GameMount : BaseGameMount
 	internal virtual string MapTitle( string scene ) => scene;
 	internal virtual void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader ) { }
 	internal virtual IEnumerable<AnimationData> MoreClips( SceneNode character ) => [];
+	/// <summary>Where a character without an animator controller gets its clips, such as a sibling animation rig.</summary>
+	internal virtual SceneNode FindAnimationController( SceneNode character ) => null;
 	internal virtual ObjectRef PiecesOf( SceneNode node ) => default;
 	internal virtual bool IsPlayerStart( SceneNode node ) => false;
 	internal virtual bool IsHidden( int layer ) => false;

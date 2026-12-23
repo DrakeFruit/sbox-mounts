@@ -94,7 +94,11 @@ internal sealed partial class CharacterBuilder( GameMount mount, ModelSource sou
 				Geometry.AddShape( body, shape.Mesh.IsNull ? null : new( mount.Data, shape.Mesh ), shape, node.RelativeTo( root ) * Size, true );
 		}
 
-		var clips = Clips( root, avatar?.IsHuman == true );
+		// A character can be driven by the animator of a sibling rig (BONELAB's Null Body puppet target).
+		var clipRoot = root;
+		if ( root.Component( ClassId.Animator ) is { IsNull: false } rootAnimator && AnimatorData.Read( rootAnimator ).Controller.IsNull )
+			clipRoot = mount.FindAnimationController( root ) ?? root;
+		var clips = Clips( clipRoot, avatar?.IsHuman == true );
 		foreach ( var (name, clip) in clips ) AddAnimation( builder, name, clip );
 		foreach ( var clip in mount.MoreClips( root ) )
 			if ( !clips.Any( c => c.Name == clip.Name ) ) AddAnimation( builder, clip.Name, clip );

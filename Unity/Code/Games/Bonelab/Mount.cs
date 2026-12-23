@@ -151,8 +151,20 @@ public sealed class Mount : GameMount
 	internal override bool IsNavBlocker( SceneNode node ) =>
 		node.Name.Contains( "NavBlocker", StringComparison.OrdinalIgnoreCase ) && HasHideOnAwake( node );
 
-	static bool HasHideOnAwake( SceneNode node ) =>
-		node.Components.Any( c => c.Class == ClassId.MonoBehaviour && ScriptData.Read( c ).Name is "HideOnAwake" or "SLZ.Bonelab.HideOnAwake" );
+	static bool HasHideOnAwake( SceneNode node ) => HasScript( node, "HideOnAwake" );
+
+	static bool HasScript( SceneNode node, string shortName )
+	{
+		foreach ( var c in node.Components )
+		{
+			if ( c.Class != ClassId.MonoBehaviour ) continue;
+			var name = ScriptData.Read( c ).Name;
+			int dot = name.LastIndexOf( '.' );
+			if ( dot >= 0 ) name = name[(dot + 1)..];
+			if ( name == shortName ) return true;
+		}
+		return false;
+	}
 
 	/// <summary>
 	/// BONELAB physics trees store their bodies and joints directly in the scene. The kinematic dirt base anchors
@@ -179,16 +191,58 @@ public sealed class Mount : GameMount
 
 	internal override bool UseBakedLights => true;
 
+	internal override bool GenerateRagdolls => true;
+
+	/// <summary>
+	/// BONELAB's humanoid enemies store one AnimatorController on the puppeted "brettEnemy@neutral" rig. A model
+	/// without a controller borrows its sibling rig's controller so its humanoid clips can be retargeted to its avatar.
+	/// </summary>
+	internal override SceneNode FindAnimationController( SceneNode character )
+	{
+		for ( var ancestor = character.Parent; ancestor is not null; ancestor = ancestor.Parent )
+		{
+			foreach ( var sibling in ancestor.Children )
+			{
+				if ( sibling == character ) continue;
+				var animator = sibling.Component( ClassId.Animator );
+				if ( animator.IsNull ) continue;
+				var (_, controller) = AnimatorData.Read( animator );
+				if ( !controller.IsNull && controller.Class == ClassId.AnimatorController ) return sibling;
+			}
+		}
+		return null;
+	}
+
 	/// <summary>Maps bake their lighting, so the ambient probe they ship is black.</summary>
 	internal override Vector3 MapAmbient( RenderSettingsData settings ) =>
 		settings.Ambient.Length < 0.001f ? new Vector3( 0.06f, 0.065f, 0.07f ) : settings.Ambient;
 
 	internal override float MapLightScale => 0.2f;
 
+	/// <summary>BONELAB's physic materials map to the closest stock s&amp;box surface for impact sounds, effects and friction.</summary>
+	internal override string SurfaceName( string material ) => material?.ToLowerInvariant() switch
+	{
+		"static_steel" or "dynamic_gun" or "dynamic_body" => "metal",
+		"static_woodfloor" or "dynamic_woodcrate" => "wood",
+		"static_carpet" => "fabric",
+		"static_dirt" => "dirt",
+		"static_slipnslide" => "slippy_wheels",
+		"dynamic_glass" => "glass",
+		"dynamic_cardboardbox" => "cardboard",
+		_ => "default"
+	};
+
 	internal override int IndexRevision => 7;
 
 	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) =>
 		MapLogic.Build( levels, bodies );
+
+	internal override void AddExtraResources( MountContext context )
+	{
+		var loader = new NullBodyNpcPrefabLoader();
+		loader.Tags.Add( "npc" );
+		context.Add( ResourceType.PrefabFile, "entities/npcs/nullbody.prefab", loader );
+	}
 
 	internal override Material CreateMaterial( string path, MaterialData data ) =>
 		BonelabMaterial.Create( this, path, data, ShaderKey( data.Shader ) );

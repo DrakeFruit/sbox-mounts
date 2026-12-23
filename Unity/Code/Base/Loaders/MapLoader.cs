@@ -1,4 +1,5 @@
 using System.Numerics;
+using Sandbox.Rendering;
 using Sandbox.Volumes;
 
 namespace Unity;
@@ -398,14 +399,15 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 		joint.EnableCollision = data.Collision;
 		if ( other is not null && otherNode is not null )
 		{
-			// A button mounted on a moving body (a cart, a door) stores zero anchors even though the bodies are apart.
-			// Its rest frames coincide at the button's current pose, so keep that offset relative to the connected body.
-			bool coincident = slider && data.Anchor.LengthSquared < 1e-8f
-				&& data.ConnectedAnchor is { } connected && connected.LengthSquared < 1e-8f;
+			// Auto-configured anchors, and buttons mounted on moving bodies with zero anchors, have their rest frames
+			// coincide at the joint's current pose. Keep that offset relative to the connected body.
+			bool coincident = data.ConnectedAnchor is null
+				|| slider && data.Anchor.LengthSquared < 1e-8f
+					&& data.ConnectedAnchor is { } connected && connected.LengthSquared < 1e-8f;
 			if ( coincident )
 				joint.Body = new GameObject( true, "Joint" ) { Parent = other, WorldTransform = go.WorldTransform };
 			else
-				joint.Body = End( other, otherNode, data.ConnectedAnchor ?? data.Anchor );
+				joint.Body = End( other, otherNode, data.ConnectedAnchor.Value );
 		}
 	}
 
@@ -550,15 +552,67 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 		var ambient = Host.MapAmbient( settings );
 		sky.AddComponent<AmbientLight>().Color = new( ambient.x, ambient.y, ambient.z );
 
-		if ( !settings.HasFog || !settings.IsLinearFog ) return;
-		// This fog fades out below its object's height, so it's placed above everything.
-		var go = new GameObject( true, "Fog" ) { WorldPosition = Vector3.Up * 1000000 };
-#pragma warning disable CS0618 // The fog that replaces it can't end at a distance.
-		var fog = go.AddComponent<GradientFog>();
-#pragma warning restore CS0618
-		fog.Height = 1000000;
-		fog.Color = settings.FogColor.ToLinear();
-		fog.StartDistance = settings.FogStart * Space.Scale;
-		fog.EndDistance = settings.FogEnd * Space.Scale;
+		BuildFog( settings );
+	}
+
+	/// <summary>
+	/// BONELAB keeps its atmosphere in Unity's RenderSettings, usually with fog disabled in the scene so lighting can
+	/// toggle it at runtime. Rebuild it on the camera post-process stack: authored linear/exponential settings are used
+	/// when present, with a subtle palette-matched fallback for scenes that only carry Unity's default fog values.
+	/// </summary>
+	void BuildFog( RenderSettingsData settings )
+	{
+		var color = settings.FogColor;
+		bool defaultPlaceholder = !settings.HasFog && settings.FogMode == 3
+			&& MathF.Abs( color.r - 0.5f ) < 0.01f && MathF.Abs( color.g - 0.5f ) < 0.01f && MathF.Abs( color.b - 0.5f ) < 0.01f
+			&& MathF.Abs( settings.FogDensity - 0.01f ) < 0.0005f && MathF.Abs( settings.FogStart ) < 0.01f && MathF.Abs( settings.FogEnd - 300f ) < 1f;
+		if ( !settings.HasFog && defaultPlaceholder )
+		{
+			// Unity's untouched RenderSettings: use the map's ambient palette for a gentle aerial haze.
+			var ambient = Host.MapAmbient( settings );
+			if ( ambient.Length < 0.001f ) ambient = new Vector3( 0.085f, 0.095f, 0.11f );
+			color = new Color( ambient.x * 1.35f + 0.035f, ambient.y * 1.35f + 0.04f, ambient.z * 1.35f + 0.05f, 1f );
+			settings = null;
+		}
+
+		var go = new GameObject( true, "Fog" );
+		var fog = go.AddComponent<Fog>();
+		fog.FogEnabled = true;
+		fog.ColorSource = FogColorSource.Constant;
+		fog.SunLightingEnabled = false;
+		fog.SkyAffect = 1f;
+		fog.Color = new Color( color.r, color.g, color.b ).ToLinear();
+		fog.MaximumOpacity = 1f;
+
+		if ( settings is null )
+		{
+			// Default-scene fallback: a soft Exp2 haze.
+			fog.Mode = FogMode.Distance;
+			fog.DistanceRange = new Vector2( 0f, 14000f );
+			fog.FalloffExponent = 1.6f;
+			fog.MaximumOpacity = 0.75f;
+			return;
+		}
+
+		float density = MathF.Max( settings.FogDensity, 0.0001f );
+		if ( settings.FogMode == 1 )
+		{
+			fog.Mode = FogMode.Distance;
+			fog.DistanceRange = new Vector2( settings.FogStart * Space.Scale, MathF.Max( settings.FogEnd * Space.Scale, settings.FogStart * Space.Scale + 1f ) );
+			fog.FalloffExponent = 1f;
+		}
+		else if ( settings.FogMode == 2 )
+		{
+			fog.Mode = FogMode.Exponential;
+			fog.StartDistance = 0f;
+			fog.AttenuationDistance = (1f / density) * Space.Scale;
+		}
+		else
+		{
+			// Exp2: 63% attenuation at 1/density and 95% at sqrt(3)/density, shaped with a power distance ramp.
+			fog.Mode = FogMode.Distance;
+			fog.DistanceRange = new Vector2( 0f, (MathF.Sqrt( 3f ) / density) * Space.Scale );
+			fog.FalloffExponent = 0.8f;
+		}
 	}
 }

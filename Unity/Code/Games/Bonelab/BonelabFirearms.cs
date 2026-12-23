@@ -3,7 +3,7 @@ using Sandbox.Mounting;
 namespace Unity.Bonelab;
 
 /// <summary>Grip, muzzle and eject transforms read from an original BONELAB weapon prefab, in gun model space.</summary>
-internal readonly record struct BonelabGunRig( Transform Grip, Transform Muzzle, Transform Eject );
+internal readonly record struct BonelabGunRig( Transform Grip, Transform Muzzle, Transform Eject, Transform InsertTarget );
 
 /// <summary>Reads the named grip/FirePoint/EjectPoint child transforms from a BONELAB weapon prefab hierarchy.</summary>
 internal static class BonelabGunRigReader
@@ -37,7 +37,7 @@ internal static class BonelabGunRigReader
 
 	public static BonelabGunRig Read( ObjectRef rootRef )
 	{
-		if ( rootRef.IsNull ) return new BonelabGunRig( Transform.Zero, new Transform( new Vector3( 4f, 0f, 0.35f ), Rotation.Identity ), Transform.Zero );
+		if ( rootRef.IsNull ) return new BonelabGunRig( Transform.Zero, new Transform( new Vector3( 4f, 0f, 0.35f ), Rotation.Identity ), Transform.Zero, new Transform( Vector3.Zero, Rotation.Identity ) );
 		var root = SceneNode.Read( rootRef );
 		var nodes = Walk( root ).ToList();
 
@@ -85,7 +85,11 @@ internal static class BonelabGunRigReader
 			?? nodes.FirstOrDefault( n => string.Equals( n.Name, "EjectPointL", StringComparison.OrdinalIgnoreCase ) );
 		var eject = ejectNode is null ? new Transform( muzzle.Position * 0.4f, Rotation.Identity ) : Relative( ejectNode, root );
 
-		return new BonelabGunRig( grip, muzzle, eject );
+		var insertNode = nodes.FirstOrDefault( n => string.Equals( n.Name, "InsertTarget", StringComparison.OrdinalIgnoreCase ) )
+			?? nodes.FirstOrDefault( n => string.Equals( n.Name, "InsertPoint", StringComparison.OrdinalIgnoreCase ) );
+		var insertTarget = insertNode is null ? new Transform( Vector3.Zero, Rotation.Identity ) : Relative( insertNode, root );
+
+		return new BonelabGunRig( grip, muzzle, eject, insertTarget );
 	}
 }
 
@@ -119,7 +123,7 @@ public sealed class BonelabFirearmWeapon : BaseCombatWeapon
 {
 	[Property] public string DefinitionKey { get; set; }
 
-	public BonelabFirearmDef Def => BonelabFirearmCatalog.Get( DefinitionKey );
+	public BonelabFirearmDef Def => BonelabFirearmDatabase.Get( DefinitionKey );
 
 	protected override void OnAwake()
 	{
@@ -273,11 +277,31 @@ public sealed class BonelabFirearmViewModel : BaseWeaponModel
 		magOutPlayed = magInPlayed = slidePlayed = false;
 	}
 
+	// Camera-local hip placement offsets: closer to the camera and further right/down so the stock
+	// drops off the bottom-right of the screen instead of blocking the view.
+	static Vector3 HipOffset( string category ) => category switch
+	{
+		"smg" => new Vector3( -4f, -2f, -0.7f ),
+		"rifle" => new Vector3( -5f, -2.3f, -0.4f ),
+		"shotgun" => new Vector3( -5f, -2.3f, -0.4f ),
+		_ => Vector3.Zero
+	};
+
 	protected override void OnPreRender()
 	{
 		if ( !HiddenArms.IsValid() || !HiddenArms.Setup() ) return;
 		if ( !gunAttached && GunRoot.IsValid() && HiddenArms.AttachGun( GunRoot, GunLocalTransform ) )
 			gunAttached = true;
+
+		var cam = Scene.Camera;
+		if ( GunRoot.IsValid() && GunRoot.Parent.IsValid() && cam.IsValid() )
+		{
+			var camWorld = cam.WorldTransform;
+			var baseWorld = GunRoot.Parent.WorldTransform.ToWorld( GunLocalTransform );
+			var viewLocal = camWorld.ToLocal( baseWorld );
+			viewLocal.Position += HipOffset( weapon?.Def?.Category );
+			GunRoot.WorldTransform = camWorld.ToWorld( viewLocal );
+		}
 
 		if ( !reloading ) return;
 		float p = Math.Clamp( ( Time.Now - reloadStart ) / reloadDuration, 0f, 1f );
@@ -350,6 +374,23 @@ internal sealed class BonelabFirearmPrefabLoader( BonelabFirearmDef def, Bonelab
 		base.Shutdown();
 	}
 
+	// Rotations from magazine model space to the InsertTarget frame (mag top -> -Y, width -> lateral, depth -> forward).
+	static Rotation MagFixLongZ => new Rotation( 0.5f, -0.5f, 0.5f, 0.5f ).Normal;
+	static Rotation MagFixLongX => new Rotation( 0.70710678f, -0.70710678f, 0f, 0f ).Normal;
+
+	/// <summary>
+	/// Places the magazine model in the gun's InsertTarget frame (local +Y points down the magazine),
+	/// anchored at the magwell top (long guns) or with the base just below the grip (pistols/SMG grips).
+	/// </summary>
+	static Transform ComputeMagazine( BonelabFirearmDef def, BonelabGunRig rig )
+	{
+		var it = rig.InsertTarget;
+		var fix = def.MagLongAxisX ? MagFixLongX : MagFixLongZ;
+		float rootY = def.MagAnchorTop ? def.MagTopExtent - 1.0f : 0.5f - def.MagBottomExtent;
+		var pos = it.Position + it.Rotation * new Vector3( 0f, rootY, 0f );
+		return new Transform( pos, it.Rotation * fix );
+	}
+
 	/// <summary>
 	/// Maps the gun's grip point into the hidden hand_R bone with the same calibration as the 1911, shifted by
 	/// each grip's own rotation so guns with a tilted grip still line up with the camera.
@@ -420,6 +461,7 @@ internal sealed class BonelabFirearmPrefabLoader( BonelabFirearmDef def, Bonelab
 		var standaloneModel = standalone.AddComponent<BaseWeaponModel>();
 		standaloneModel.Renderer = renderer;
 		AddAttachments( model, standaloneModel, rig );
+		AddMagazine( model, def, rig, false );
 
 		weapon.ViewModelPrefab = GameObject.GetPrefab( $"mount://bonelab/entities/weapons/parts/{def.Key}_vm.prefab" );
 		weapon.WorldModelPrefab = GameObject.GetPrefab( $"mount://bonelab/entities/weapons/parts/{def.Key}_wm.prefab" );
@@ -461,6 +503,7 @@ internal sealed class BonelabFirearmPrefabLoader( BonelabFirearmDef def, Bonelab
 		comp.GunRoot = gun;
 		comp.GunLocalTransform = gunInHand;
 		AddAttachments( model, comp, rig );
+		AddMagazine( model, def, rig, true );
 	}
 
 	void BuildWorldModel( GameObject root, BonelabGunRig rig )
@@ -480,6 +523,33 @@ internal sealed class BonelabFirearmPrefabLoader( BonelabFirearmDef def, Bonelab
 
 		weaponModel.Renderer = renderer;
 		AddAttachments( model, weaponModel, rig );
+		AddMagazine( model, def, rig, false );
+	}
+
+	static void AddMagazine( GameObject model, BonelabFirearmDef def, BonelabGunRig rig, bool overlay )
+	{
+		if ( string.IsNullOrEmpty( def.MagModelPath ) ) return;
+		var magTx = ComputeMagazine( def, rig );
+		var mag = new GameObject( model, true, "magazine" )
+		{
+			LocalPosition = magTx.Position,
+			LocalRotation = magTx.Rotation
+		};
+		var renderer = mag.AddComponent<SkinnedModelRenderer>( false );
+		renderer.UseAnimGraph = false;
+		renderer.Enabled = false;
+		if ( overlay )
+		{
+			renderer.RenderOptions.Game = false;
+			renderer.RenderOptions.Overlay = true;
+			renderer.RenderOptions.Bloom = false;
+			renderer.RenderOptions.AfterUI = false;
+			renderer.RenderType = ModelRenderer.ShadowRenderType.Off;
+		}
+		var loader = mag.AddComponent<BonelabWeaponLoader>();
+		loader.BoundMount = "bonelab";
+		loader.ModelPath = def.MagModelPath;
+		loader.Renderer = renderer;
 	}
 
 	static void AddAttachments( GameObject model, BaseWeaponModel weaponModel, BonelabGunRig rig )

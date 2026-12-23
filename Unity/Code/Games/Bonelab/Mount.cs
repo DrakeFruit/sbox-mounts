@@ -197,7 +197,7 @@ public sealed class Mount : GameMount
 	static string ModelRoot( string modelPath ) => modelPath.StartsWith( "models/", StringComparison.OrdinalIgnoreCase ) ? modelPath[7..] : modelPath;
 
 	static readonly HashSet<string> FirearmModelRoots = new(
-		BonelabFirearmCatalog.All.Select( d => ModelRoot( d.ModelPath ) ), StringComparer.OrdinalIgnoreCase );
+		BonelabFirearmDatabase.All.Select( d => ModelRoot( d.ModelPath ) ), StringComparer.OrdinalIgnoreCase );
 
 	internal override void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader )
 	{
@@ -233,6 +233,8 @@ public sealed class Mount : GameMount
 		context.Add( ResourceType.Texture, BonelabWeaponIcons.IconRiflePath, new BonelabIconLoader( BonelabWeaponIcons.IconRiflePng ) );
 		context.Add( ResourceType.Texture, BonelabWeaponIcons.IconSmgPath, new BonelabIconLoader( BonelabWeaponIcons.IconSmgPng ) );
 		context.Add( ResourceType.Texture, BonelabWeaponIcons.IconShotgunPath, new BonelabIconLoader( BonelabWeaponIcons.IconShotgunPng ) );
+		foreach ( var (key, png) in BonelabWeaponIcons.PerWeaponPng )
+			context.Add( ResourceType.Texture, BonelabWeaponIcons.PathFor( key ), new BonelabIconLoader( png ) );
 
 		var weapon = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.Weapon );
 		weapon.Tags.Add( "weapon" );
@@ -244,7 +246,7 @@ public sealed class Mount : GameMount
 		ForgetSpawnThumbnail( "mount://bonelab/entities/weapons/1911.prefab",
 			"mount://bonelab/models/handgun_1911.vmdl", "mount://bonelab/models/1911_preview.vmdl" );
 
-		foreach ( var def in BonelabFirearmCatalog.All )
+		foreach ( var def in BonelabFirearmDatabase.All )
 		{
 			var rootName = ModelRoot( def.ModelPath );
 			firearmRoots.TryGetValue( rootName, out var rootRef );

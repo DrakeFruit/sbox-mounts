@@ -537,8 +537,12 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   `GripCapsule/target` (GlockMagPalmed) and `SlideGrip` (GlockSlidePar) transforms plus the
   full pose[0] finger quaternions/curl angles from `deduped_assets_handpose`. The sandbox
   first-person arms mesh is driven by per-bone overrides (`SetBoneTransform`) with a
-  two-bone arm IK, hand art placed via `grip * inv(handle)`, and finger roots/curls mapped
-  into sbox bone space. Idle: right Glock on primary grip, left OffGlock on secondary.
+  two-bone arm IK. BONELAB's Unity hand-local coordinates are reflected into the sbox rig
+  (`C_right`/`C_left`), grip positions come from `rightArtHandle`/`leftArtHandle` scaled
+  1.3x for the larger sbox hand mesh, and the hand frame is anchored to the grip with
+  fingers forward (-Z_grip), index side along grip (+X_grip) and palm inward (-Y_grip).
+  Finger root quaternions/curl angles are conjugated through the same reflection. Idle:
+  right Glock on primary grip, left OffGlock on secondary.
   Reload (1.4s): left hand goes to the magazine with GlockMagPalmed, follows the magazine
   out/in, then on empty reload uses GlockSlidePar on the slide grip while the slide
   releases; the rig raises/rolls slightly so the reload stays in frame. Reload sounds are

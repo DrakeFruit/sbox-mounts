@@ -119,6 +119,8 @@ public abstract class GameMount : BaseGameMount
 	internal virtual bool UseBakedLights => false;
 	internal virtual Vector3 MapAmbient( RenderSettingsData settings ) => settings.Ambient;
 	internal virtual float MapLightScale => 1;
+	/// <summary>Non-baked (realtime) map lights use this scale instead of the baked-light approximation.</summary>
+	internal virtual float MapRealtimeLightScale => MapLightScale;
 	/// <summary>Whether prefab roots in this file make top-level models. Null means one of the game's loose files.</summary>
 	internal virtual bool IsModelSource( string file ) => true;
 	/// <summary>Bump when what this mount indexes changes, so old cached indexes are rebuilt.</summary>

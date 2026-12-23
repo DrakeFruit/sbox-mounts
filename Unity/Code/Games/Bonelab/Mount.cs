@@ -182,6 +182,7 @@ public sealed class Mount : GameMount
 		settings.Ambient.Length < 0.001f ? new Vector3( 0.06f, 0.065f, 0.07f ) : settings.Ambient;
 
 	internal override float MapLightScale => 0.2f;
+	internal override float MapRealtimeLightScale => 1f;
 
 	internal override int IndexRevision => 9;
 

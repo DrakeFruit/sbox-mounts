@@ -27,9 +27,11 @@ public struct Standard : ISurface
 	bool GlossMapIsMAS;
 	float OcclusionStrength;
 	[Srgb] Texture2D Emission;
-	// Unity's BC6H HDR lightmap; sampled with the mesh's second UV set.
+	// Unity's BC6H HDR color + BC7 directional lightmaps; sampled with the mesh's second UV set.
 	Texture2D Lightmap;
+	Texture2D LightmapDirection;
 	float LightmapScale = 1;
+	float LightmapDirectional = 1;
 
 	float4 TexCoordTransform = float4( 1, 1, 0, 0 );
 	float4 MainColor = 1;
@@ -70,7 +72,21 @@ public struct Standard : ISurface
 
 		float3 baked = 0;
 		if ( UseLightmap )
+		{
 			baked = i.Sample( Lightmap, i.Uv2 ).rgb * LightmapScale;
+			if ( LightmapDirectional )
+			{
+				// Unity's DecodeDirectionalLightmap: directionality is packed in alpha as
+				// the rebalancing coefficient for the dominant baked light direction.
+				float4 dir = i.Sample( LightmapDirection, i.Uv2 );
+				float3 bakedNormal = NormalStrength != 0 ? o.Normal : i.Normal;
+				// The direction map is in Unity's Y-up world space; convert to s&box's Z-up axes.
+				float3 dirUnity = dir.rgb - 0.5;
+				float3 dirWorld = float3( dirUnity.z, -dirUnity.x, dirUnity.y );
+				float halfLambert = dot( normalize( bakedNormal ), dirWorld ) + 0.5;
+				baked *= halfLambert / max( 1e-4, dir.a );
+			}
+		}
 
 		o.Albedo = color.rgb * i.VertexTint.rgb;
 		o.Opacity = i.VertexTint.a * (AlphaTest || Translucent || Additive ? color.a : 1);

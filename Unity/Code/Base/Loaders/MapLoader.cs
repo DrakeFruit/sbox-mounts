@@ -20,7 +20,7 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 	readonly Dictionary<(ObjectRef Mesh, int Surface, ObjectRef Lightmap, Vector4 Tiling), StaticGeometry.Part> parts = [];
 	readonly Dictionary<SerializedFile, LightmapSettingsData> lightmapSettings = [];
 	readonly Dictionary<ObjectRef, Texture> lightmapTextures = [];
-	readonly Dictionary<(Material Material, ObjectRef Lightmap), Material> lightmapMaterials = [];
+	readonly Dictionary<(Material Material, ObjectRef Lightmap, ObjectRef Direction), Material> lightmapMaterials = [];
 	readonly Dictionary<ObjectRef, GameObject> bodies = [];
 	readonly Dictionary<ObjectRef, GameObject> anchors = [];
 	readonly Dictionary<ObjectRef, Matrix4x4> batches = [];
@@ -221,14 +221,18 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 			var mesh = Mesh( part.Mesh );
 
 			ObjectRef lightmap = default;
+			ObjectRef lightmapDirection = default;
 			Vector4 lightmapTiling = default;
 			Texture lightmapTexture = null;
+			Texture lightmapDirectionTexture = null;
 			if ( mesh.TexCoords1 is not null && TryGetLightmap( renderer, out var reference ) )
 			{
 				lightmapTexture = LoadLightmap( reference.Color );
 				if ( lightmapTexture is not null )
 				{
 					lightmap = reference.Color;
+					lightmapDirection = reference.Direction;
+					lightmapDirectionTexture = reference.Direction.IsNull ? null : LoadLightmap( reference.Direction );
 					lightmapTiling = renderer.LightmapTilingOffset;
 				}
 			}
@@ -238,7 +242,7 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 			{
 				var material = Host.LoadMaterial( renderer.Materials[i] );
 				if ( lightmapTexture is not null )
-					material = LightmapMaterial( material, lightmap, lightmapTexture );
+					material = LightmapMaterial( material, lightmap, lightmapDirection, lightmapTexture, lightmapDirectionTexture );
 				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, material, renderer.CastsShadows, lightmap, lightmapTiling );
 			}
 		}
@@ -270,16 +274,18 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 		return texture;
 	}
 
-	Material LightmapMaterial( Material material, ObjectRef lightmap, Texture texture )
+	Material LightmapMaterial( Material material, ObjectRef lightmap, ObjectRef direction, Texture texture, Texture directionTexture )
 	{
 		if ( material is null || material.GetFeature( "F_TRANSLUCENT" ) != 0 || material.GetVector4( "g_bUnlit" ).x > 0.5f )
 			return material;
-		if ( lightmapMaterials.TryGetValue( (material, lightmap), out var copy ) ) return copy;
+		if ( lightmapMaterials.TryGetValue( (material, lightmap, direction), out var copy ) ) return copy;
 		copy = material.CreateCopy( $"{material.Name} [baked]" );
 		copy.SetFeature( "F_USE_LIGHTMAP", 1 );
 		copy.Set( "g_tLightmap", texture );
+		copy.Set( "g_tLightmapDirection", directionTexture ?? Texture.White );
 		copy.Set( "g_flLightmapScale", 1.0f );
-		lightmapMaterials[(material, lightmap)] = copy;
+		copy.Set( "g_flLightmapDirectional", directionTexture is not null ? 1.0f : 0.0f );
+		lightmapMaterials[(material, lightmap, direction)] = copy;
 		return copy;
 	}
 
@@ -532,7 +538,8 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 		if ( !data.IsEnabled || data.IsBaked && !Host.UseBakedLights ) return;
 		var go = Place( node, owner, node.Name );
 		var color = data.Color.ToLinear();
-		var linear = new Color( color.x, color.y, color.z ) * (data.Intensity * Host.MapLightScale);
+		var scale = data.IsBaked ? Host.MapLightScale : Host.MapRealtimeLightScale;
+		var linear = new Color( color.x, color.y, color.z ) * (data.Intensity * scale);
 		Light light;
 		switch ( data.Type )
 		{

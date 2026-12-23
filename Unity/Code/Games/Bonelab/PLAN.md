@@ -486,3 +486,26 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
 3. Build/test: can the local Linux s&box install/sbox-cli be used to compile and test the
    Unity mount project, or is verification on a Windows s&box staging machine?
 4. Include the small `backlot_*` SDK test content, or ignore it?
+
+## 14. BONELAB 1911 weapon (bonelab-weapons branch, 2026-12-22)
+
+- Added mount prefab registration hook `GameMount.AddExtraResources` and BONELAB registers
+  three generated prefabs via `Bonelab1911PrefabLoader`:
+  - `mount://bonelab/entities/weapons/1911.prefab` (tag `weapon`, metadata Title "1911",
+    Group "BONELAB", PreviewModel `models/handgun_1911.vmdl`)
+  - `mount://bonelab/entities/weapons/parts/1911_vm.prefab` (first-person model)
+  - `mount://bonelab/entities/weapons/parts/1911_wm.prefab` (third-person world model)
+- `Bonelab1911Weapon : BaseCombatWeapon` provides semi-auto fire (`WantsPrimaryAttack =
+  Input.Pressed("attack1")`), 7-round magazine, 9mm pistol reserve ammo (`ammo/9mm.ammo`),
+  1200 RPM delay, BONELAB gunshot/dry-fire/mag-out/mag-in sounds loaded from the mounted
+  `sounds/1911_*.vsnd` files, and standard hitscan ballistics (22 dmg, 6000 range, spread
+  bloom). Weapon prefab root has `ModelCollider` + `Rigidbody` and a `standalone_wm`
+  BaseWeaponModel child; view/world prefabs use BaseWeaponModel + SkinnedModelRenderer +
+  `BonelabWeaponLoader`, which loads `models/handgun_1911.vmdl` asynchronously and wires
+  it into the renderer and collider.
+- Muzzle/eject attachments converted from the original 1911 prefab FirePoint/EjectPoint
+  (sbox local (4.26, 0, 0.35) and (-1.106, 0, 0.319)); viewmodel offset (16, -5, -3.5).
+- Verified in play (Halfway Park): prefab loads, world model renders with the yellow-slide
+  BONELAB 1911 look, inventory pickup equips `Bonelab1911Weapon`, creates viewmodel/world
+  model on hold_R, firing decrements clip 7->6, reload restores 7 and consumes reserve,
+  and all weapon model references (muzzle, eject, flash, brass, tracer) resolved.

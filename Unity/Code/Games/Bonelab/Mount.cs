@@ -190,6 +190,19 @@ public sealed class Mount : GameMount
 	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) =>
 		MapLogic.Build( levels, bodies );
 
+	internal override void AddExtraResources( MountContext context )
+	{
+		var world = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.WorldModel );
+		context.Add( ResourceType.PrefabFile, "entities/weapons/parts/1911_wm.prefab", world );
+
+		var view = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.ViewModel );
+		context.Add( ResourceType.PrefabFile, "entities/weapons/parts/1911_vm.prefab", view );
+
+		var weapon = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.Weapon );
+		weapon.Tags.Add( "weapon" );
+		context.Add( ResourceType.PrefabFile, "entities/weapons/1911.prefab", weapon );
+	}
+
 	internal override Material CreateMaterial( string path, MaterialData data ) =>
 		BonelabMaterial.Create( this, path, data, ShaderKey( data.Shader ) );
 

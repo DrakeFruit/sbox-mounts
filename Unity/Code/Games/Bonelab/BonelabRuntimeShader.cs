@@ -148,18 +148,21 @@ public struct BonelabRuntimeHoloWall : ISurface
 	{
 		var result = new Dictionary<int, string>();
 		var next2D = 0;
+		var nextCube = 0;
+		var cubeCandidates = properties.Where( p => p.Dimension == 4 ).ToArray();
+		var twoDCandidates = properties.Where( p => p.Dimension == 2 ).ToArray();
 		foreach ( var (register, dimension) in BonelabDxbcHlsl.TextureSlots( source ) )
 		{
 			if ( dimension == 4 )
 			{
-				var cube = properties.FirstOrDefault( p => p.Dimension == 4 );
-				if ( cube is not null ) result[register] = cube.Name;
+				// Unity built-in probe cubes (t4/t5 here) have no material property.
+				// Sampling the material cubemap for those too renders extra sky copies.
+				if ( nextCube < cubeCandidates.Length ) result[register] = cubeCandidates[nextCube++].Name;
 				continue;
 			}
 			if ( dimension != 2 ) continue;
-			var candidates = properties.Where( p => p.Dimension == 2 ).ToArray();
-			if ( candidates.Length == 0 ) continue;
-			result[register] = candidates[Math.Min( next2D++, candidates.Length - 1 )].Name;
+			if ( twoDCandidates.Length == 0 ) continue;
+			result[register] = twoDCandidates[Math.Min( next2D++, twoDCandidates.Length - 1 )].Name;
 		}
 		return result;
 	}

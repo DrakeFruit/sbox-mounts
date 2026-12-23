@@ -510,7 +510,7 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   model on hold_R, firing decrements clip 7->6, reload restores 7 and consumes reserve,
   and all weapon model references (muzzle, eject, flash, brass, tracer) resolved.
 
-### 14.1 Original 1911 slide clips, procedural grip-pose hands and clean preview (2026-12-23)
+### 14.1 Original 1911 slide clips, authored sbox arm animgraph blend and clean preview (2026-12-23)
 
 - **Yellow VR hint blocks removed**: `Mount.IsMarker` marks `mat_highlight_gun_helper`, so
   `ModelSource` drops the helper renderers (the original 1911 prefab marks them through
@@ -532,23 +532,25 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   `1911_slide`, `1911_hammer`, `1911_trigger` and `1911_preview` from the original
   `handgun_1911` prefab (`Mount.OnModel` captures its root ObjectRef); all remain in gun
   model space and drive independent renderers on the weapon prefab.
-- **Procedural hands from BONELAB grip data**: `Bonelab1911Data` decodes the prefab's
-  `Eder22_gripPoint` (Glock), `Eder22_secondaryGripPoint` (OffGlock), magazine
-  `GripCapsule/target` (GlockMagPalmed) and `SlideGrip` (GlockSlidePar) transforms plus the
-  full pose[0] finger quaternions/curl angles from `deduped_assets_handpose`. The sandbox
-  first-person arms mesh is driven by per-bone overrides (`SetBoneTransform`) with a
-  two-bone arm IK. BONELAB's Unity hand-local coordinates are reflected into the sbox rig
-  (`C_right`/`C_left`), grip positions come from `rightArtHandle`/`leftArtHandle` scaled
-  1.3x for the larger sbox hand mesh, and the hand frame is anchored to the grip with
-  fingers forward (-Z_grip), index side along grip (+X_grip) and palm inward (-Y_grip).
-  Finger root quaternions/curl angles are conjugated through the same reflection. Idle:
-  right Glock on primary grip, left OffGlock on secondary.
-  Reload (1.4s): left hand goes to the magazine with GlockMagPalmed, follows the magazine
-  out/in, then on empty reload uses GlockSlidePar on the slide grip while the slide
-  releases; the rig raises/rolls slightly so the reload stays in frame. Reload sounds are
-  scheduled at magazine drop/insert and slide release phases (weapon hooks cover proxies).
-- **Removed sandbox arm animgraph dependency** (`colt1911.ag`/`v_first_person_arms_human`
-  no longer used as an animated weapon graph; only the arms skinned mesh is reused).
+- **Authored sbox 1911 arm animation blend**: the first-person arms mesh
+  (`weapons/shared/first_person/v_first_person_arms_human.vmdl`) runs sbox's authored
+  `weapons/colt1911/animations/colt1911.ag` graph directly (idle grip, recoil, reload,
+  empty-reload slide rack, dry fire). `OnDeploy`/`OnAttack`/`OnReloadStart` set `b_empty`,
+  `reload_duration` (weapon's `ReloadTime`) and let `BaseWeaponModel` trigger
+  `b_deploy`/`b_attack`/`b_reload`/`b_reload_finish` on the arms renderer.
+- **BONELAB 1911 seated in the authored hand**: the BONELAB 1911 gun root is parented to
+  the arms renderer's animated `hand_R` bone. `Bonelab1911Data.GunInHand` is computed from
+  the prefab's `Eder22_gripPoint`, BONELAB Glock pose[0] `rightArtHandle` (reflected from
+  Unity hand space into sbox `hand_R`, scaled 1.3x for the larger sbox hand mesh) and a
+  `GripAlignment` rotation around the grip point that removes the ~9 deg pitch/~11 deg roll
+  offset so the barrel and sights line up with the authored 1911 hold (measured <0.5 deg
+  relative to camera in idle). The procedural BONELAB magazine drop/insert and slide
+  release still run on the 1.4s reload timeline, with mag-out/mag-in/slide-release sounds
+  scheduled at 0.28/0.64/0.80 (weapon hooks cover proxies). The authored empty reload
+  brings the left hand to the slide while the procedural locked slide releases.
+- **Earlier procedural hands replaced**: per-bone `SetBoneTransform` finger/arm posing
+  from BONELAB hand poses (`HandFrame`/`PoseSpec`/2-bone IK) was removed after visual
+  review showed it did not wrap the grip naturally.
 - **Crosshair**: simple four-tick cross + centre dot (`DrawCrosshair`), white when
   `CanPrimaryAttack()`, red otherwise. Ammo remains `ammo/9mm.ammo`.
 - Verified in play (Halfway Park): clean thumbnail render, idle two-hand pose, fire slide

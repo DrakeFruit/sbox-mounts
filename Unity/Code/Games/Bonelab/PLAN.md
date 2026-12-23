@@ -510,36 +510,43 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   model on hold_R, firing decrements clip 7->6, reload restores 7 and consumes reserve,
   and all weapon model references (muzzle, eject, flash, brass, tracer) resolved.
 
-### 14.1 Viewmodel arms, animations, crosshair and hidden VR helpers (2026-12-22)
+### 14.1 Original 1911 slide clips, procedural grip-pose hands and clean preview (2026-12-23)
 
-- **Yellow VR hint blocks removed**: BONELAB's 1911 (and its magazine) draw helper meshes
-  with material `mat_highlight_gun_helper`. `Mount.IsMarker` now marks that material, so
-  `ModelSource` skips those renderers when building spawnable models; `handgun_1911.vmdl`
-  now has 1 body mesh and no helper mesh. `IndexRevision` bumped 7 -> 8.
-- **BONELAB 1911 prefab inspection**: root `handgun_1911` has `Gun` (1200 RPM, muzzle
-  velocity 255, fireMode 1), `GunSFX`, `SlideVirtualController`, `HandgunVirtualController`;
-  grip data lives on `Eder22_gripPoint` (primary, `handPose = Glock`) and
-  `Eder22_secondaryGripPoint` (secondary, `handPose = OffGlock`), both from
-  `deduped_assets_handpose`. `Gun` animator uses slide pull/return/locked clips only (static
-  merged mesh has no skeleton, so arm/gun animation uses sandbox's 1911 arm graph).
-  Hand-pose assets decoded to 13 finger poses (base quaternions + curl angles); they are
-  not applied directly because the s&box first-person arms rig is driven by sandbox's
-  1911 arm animation graph.
-- **Viewmodel rig**: `1911_vm.prefab` now has a `hands` SkinnedModelRenderer
-  (`weapons/shared/first_person/v_first_person_arms_human.vmdl`, overlay render flags,
-  bone objects on) + `BonelabFirstPersonArms` component. It loads sandbox's
-  `weapons/colt1911/animations/colt1911.ag` onto the arms renderer and parents the gun
-  model to the animated `weapon_root` bone at the converted `Eder22_gripPoint` offset
-  `(1.9094, 0, 2.252)` (grip local Unity `(0,-0.0572,-0.0485)` -> s&box inches), so the
-  hands grip the gun from the BONELAB grip point.
-- **Animations**: `BonelabWeaponViewModel : BaseWeaponModel` points `Renderer` at the arms
-  renderer and triggers graph params (`b_attack`, `b_attack_dry`, `b_reload`,
-  `b_reload_finish`, plus `b_empty`/`reload_duration` on reload like sandbox `ViewModel`).
-  Verified sampling `weapon_root` during play: fire kicked 1.9 in / 9.8 deg and recovered;
-  reload swung 3.3 in / 43 deg over ~1.1 s and returned.
-- **Crosshair**: `Bonelab1911Weapon.DrawCrosshair` draws a simple four-tick cross with centre
-  dot (white when `CanPrimaryAttack()`, red otherwise, `BlendMode.Lighten`). Confirmed live in
-  the play window.
-- Ammo remains `ammo/9mm.ammo`; audio unchanged. Verified in play (sandbox scene): pickup
-  equips weapon, viewmodel arms + BONELAB 1911 render with yellow slide and no hint blocks,
-  crosshair draws, fire/reload sound + animations + ammo update (7->6, reload restores 7).
+- **Yellow VR hint blocks removed**: `Mount.IsMarker` marks `mat_highlight_gun_helper`, so
+  `ModelSource` drops the helper renderers (the original 1911 prefab marks them through
+  `chargingHelperHighRes`/`magazineHelperHighRes` on `SLZ.Marrow.Gun`). `handgun_1911.vmdl`
+  is body-only. Because the runtime thumbnail cache key includes only `PreviewModel` path,
+  a new clean full model `models/1911_preview.vmdl` is generated and used as the 1911
+  prefab's `PreviewModel`, so old cached thumbnails (with blocks) are invalidated.
+- **Real 1911 animations**: the prefab's Animator references the `Gun1911`
+  `AnimatorOverrideController`, which overrides the base gun states with
+  `1911_SlidePull` (2.7KB), `1911_SlideReturn` (3.7KB) and `1911_SlideLocked` (2.5KB).
+  `polySurface1` local X is animated: SlidePull neutral `0.0133` -> pulled `-0.0259`
+  (3.92cm travel, 1.543in), SlideReturn reverse, SlideLocked held at `-0.0242`.
+  `SlideFireCurve`/`SlideReturnCurve` (deduped_assets_curvedata) shape fire retract/return
+  at `PrimaryDelay = 60/1200 = 0.05s` per phase. `BonelabWeaponViewModel` evaluates these
+  original clips/curves directly and applies the delta to the split `slide` part. Firing
+  retracts/extends the slide; the last round locks it back; empty reload releases it on
+  the reload timeline.
+- **Split part models**: `Bonelab1911PartModelLoader` builds `models/1911_body`,
+  `1911_slide`, `1911_hammer`, `1911_trigger` and `1911_preview` from the original
+  `handgun_1911` prefab (`Mount.OnModel` captures its root ObjectRef); all remain in gun
+  model space and drive independent renderers on the weapon prefab.
+- **Procedural hands from BONELAB grip data**: `Bonelab1911Data` decodes the prefab's
+  `Eder22_gripPoint` (Glock), `Eder22_secondaryGripPoint` (OffGlock), magazine
+  `GripCapsule/target` (GlockMagPalmed) and `SlideGrip` (GlockSlidePar) transforms plus the
+  full pose[0] finger quaternions/curl angles from `deduped_assets_handpose`. The sandbox
+  first-person arms mesh is driven by per-bone overrides (`SetBoneTransform`) with a
+  two-bone arm IK, hand art placed via `grip * inv(handle)`, and finger roots/curls mapped
+  into sbox bone space. Idle: right Glock on primary grip, left OffGlock on secondary.
+  Reload (1.4s): left hand goes to the magazine with GlockMagPalmed, follows the magazine
+  out/in, then on empty reload uses GlockSlidePar on the slide grip while the slide
+  releases; the rig raises/rolls slightly so the reload stays in frame. Reload sounds are
+  scheduled at magazine drop/insert and slide release phases (weapon hooks cover proxies).
+- **Removed sandbox arm animgraph dependency** (`colt1911.ag`/`v_first_person_arms_human`
+  no longer used as an animated weapon graph; only the arms skinned mesh is reused).
+- **Crosshair**: simple four-tick cross + centre dot (`DrawCrosshair`), white when
+  `CanPrimaryAttack()`, red otherwise. Ammo remains `ammo/9mm.ammo`.
+- Verified in play (Halfway Park): clean thumbnail render, idle two-hand pose, fire slide
+  movement sampled (0 -> -1.54in -> 0), last-shot lock (-1.48in), partial reload magazine
+  drop/insert + hand follow, empty reload lock/release (-1.48 -> 0), and compile clean.

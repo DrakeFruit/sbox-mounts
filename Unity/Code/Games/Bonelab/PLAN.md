@@ -532,22 +532,30 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
   `1911_slide`, `1911_hammer`, `1911_trigger` and `1911_preview` from the original
   `handgun_1911` prefab (`Mount.OnModel` captures its root ObjectRef); all remain in gun
   model space and drive independent renderers on the weapon prefab.
-- **Authored sbox 1911 arm animation blend**: the first-person arms mesh
-  (`weapons/shared/first_person/v_first_person_arms_human.vmdl`) runs sbox's authored
+- **Hidden first-person arms rig + authored sbox 1911 animation**: the first-person arms
+  mesh (`weapons/shared/first_person/v_first_person_arms_human.vmdl`) runs sbox's authored
   `weapons/colt1911/animations/colt1911.ag` graph directly (idle grip, recoil, reload,
-  empty-reload slide rack, dry fire). `OnDeploy`/`OnAttack`/`OnReloadStart` set `b_empty`,
+  empty-reload slide rack, dry fire) but the arms mesh is not drawn (`RenderOptions` all
+  off; renderer stays enabled so animation keeps ticking). `BonelabHiddenFirstPersonArms`
+  owns this setup and parent-to-`hand_R` attachment so other BONELAB weapons can reuse it
+  without per-gun hand retargeting. `OnDeploy`/`OnAttack`/`OnReloadStart` set `b_empty`,
   `reload_duration` (weapon's `ReloadTime`) and let `BaseWeaponModel` trigger
   `b_deploy`/`b_attack`/`b_reload`/`b_reload_finish` on the arms renderer.
-- **BONELAB 1911 seated in the authored hand**: the BONELAB 1911 gun root is parented to
-  the arms renderer's animated `hand_R` bone. `Bonelab1911Data.GunInHand` is computed from
-  the prefab's `Eder22_gripPoint`, BONELAB Glock pose[0] `rightArtHandle` (reflected from
-  Unity hand space into sbox `hand_R`, scaled 1.3x for the larger sbox hand mesh) and a
+- **BONELAB 1911 seated in the hidden animated hand**: the BONELAB 1911 gun root is
+  parented to the hidden arms rig's animated `hand_R` bone (so the gun keeps the authored
+  sway/recoil/reload tilt with no arms drawn). `BonelabFirstPersonGrip` holds the shared
+  right-hand handle reflection/scale math; `Bonelab1911Data.GunInHand` is computed from the
+  prefab's `Eder22_gripPoint`, BONELAB Glock pose[0] `rightArtHandle` (reflected from Unity
+  hand space into sbox `hand_R`, scaled 1.3x for the larger sbox hand mesh) and a
   `GripAlignment` rotation around the grip point that removes the ~9 deg pitch/~11 deg roll
   offset so the barrel and sights line up with the authored 1911 hold (measured <0.5 deg
   relative to camera in idle). The procedural BONELAB magazine drop/insert and slide
   release still run on the 1.4s reload timeline, with mag-out/mag-in/slide-release sounds
   scheduled at 0.28/0.64/0.80 (weapon hooks cover proxies). The authored empty reload
-  brings the left hand to the slide while the procedural locked slide releases.
+  brings the hidden left hand to the slide while the procedural locked slide releases.
+- **BONELAB sounds on the 1911**: gunshot (3 variants), dry-fire clicks (3), grab,
+  magazine remove/insert and slide release all load from `mount://bonelab/sounds/1911_*.vsnd`
+  (verified all 11 SoundFile loads succeed in play).
 - **Earlier procedural hands replaced**: per-bone `SetBoneTransform` finger/arm posing
   from BONELAB hand poses (`HandFrame`/`PoseSpec`/2-bone IK) was removed after visual
   review showed it did not wrap the grip naturally.

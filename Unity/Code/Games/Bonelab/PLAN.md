@@ -573,3 +573,33 @@ Confirmed PCM path: sample clip `1911_clicks1` is mono 44.1 kHz 16-bit,
 - Verified in play (Halfway Park): clean thumbnail render, idle two-hand pose, fire slide
   movement sampled (0 -> -1.54in -> 0), last-shot lock (-1.48in), partial reload magazine
   drop/insert + hand follow, empty reload lock/release (-1.48 -> 0), and compile clean.
+
+### 14.2 Generic BONELAB firearm serializer + full firearm roster (2026-12-23)
+
+- **Data-driven generic weapons**: added `BonelabFirearmCatalog` (31 firearms baked from
+  BONELAB prefabs: key/title/model root/category/hold type/ammo/clip size/sounds/RPM/
+  fire mode/damage/spread). `BonelabFirearmPrefabLoader` generates a weapon prefab,
+  `<key>_vm.prefab` (hidden authored arms rig + gun model attached to `hand_R`) and
+  `<key>_wm.prefab` (third-person model) per catalog entry. Weapon/VM/WM share the
+  existing `BonelabHiddenFirstPersonArms` rig and `BonelabWeaponLoader`; the gun's grip,
+  FirePoint and EjectPoint transforms are read from the original BONELAB prefab hierarchy
+  by `BonelabGunRigReader` (SceneNode already converts to sbox inches/X-forward/Z-up).
+- **Idle alignment**: generic `GunInHand` = grip point + BONELAB right-hand handle mapped
+  through `BonelabFirstPersonGrip`, with per-grip rotation compensation
+  `δ = G * G_1911⁻¹ * δ_1911` so every gun sits level in the hidden 1911 hand pose;
+  M1 Garand (model faces -X) gets a 180 deg yaw correction. Verified in play: all 31
+  prefabs build/load, barrels point forward and guns sit upright around
+  camera-local (12, -4, -2); M9/590A1/AKM fire and reload correctly, all 69 referenced
+  BONELAB sound clips load.
+- **Roster (31 new + 1911)**: M9, P350, PT-8 Alaris, Eder22, Eder22 Training, Gruber,
+  MP5 + 5 MP5K variants, UMP, Uzi, Vector, PDR-C, AKM, M16 + 4 variants, MK18 + 6
+  variants, M1 Garand, 590A1, M870, M4. Clip sizes come from BONELAB MagazineData
+  (1911 7, M9 15, P350 12, Eder22 15, Gruber 20, PT-8 15, AK 30, M16/MK18/MP5/UMP/Uzi
+  30, Vector 25, PDR-C 20, M1 Garand 8, shotguns 5-6). Sounds are the exact per-weapon
+  BONELAB GunSFX clip sets. Hotbar icons use category silhouettes for now (pistol reuses
+  the 1911 icon; rifle/SMG/shotgun silhouettes embedded); spawn-menu thumbnails use each
+  weapon's clean model root as PreviewModel.
+- **Standalone duplicate fix**: the weapon root `standalone_wm` model is hidden while
+  equipped (`BonelabFirearmWeapon`/`Bonelab1911Weapon` toggle it on equip/holster;
+  `BonelabWeaponLoader.EnableRenderer=false` for the standalone renderer) so it only
+  shows when the weapon is unheld/dropped, not at the player's feet.

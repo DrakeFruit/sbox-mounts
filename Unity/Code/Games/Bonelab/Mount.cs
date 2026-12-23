@@ -192,11 +192,19 @@ public sealed class Mount : GameMount
 		base.IsMarker( material ) || string.Equals( material, "mat_highlight_gun_helper", StringComparison.OrdinalIgnoreCase );
 
 	ObjectRef handgun1911Root;
+	readonly Dictionary<string, ObjectRef> firearmRoots = new( StringComparer.OrdinalIgnoreCase );
+
+	static string ModelRoot( string modelPath ) => modelPath.StartsWith( "models/", StringComparison.OrdinalIgnoreCase ) ? modelPath[7..] : modelPath;
+
+	static readonly HashSet<string> FirearmModelRoots = new(
+		BonelabFirearmCatalog.All.Select( d => ModelRoot( d.ModelPath ) ), StringComparer.OrdinalIgnoreCase );
 
 	internal override void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader )
 	{
 		if ( string.Equals( name, "handgun_1911", StringComparison.OrdinalIgnoreCase ) )
 			handgun1911Root = obj;
+		if ( FirearmModelRoots.Contains( name ) )
+			firearmRoots[name] = obj;
 	}
 
 	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) =>
@@ -222,6 +230,9 @@ public sealed class Mount : GameMount
 		context.Add( ResourceType.PrefabFile, "entities/weapons/parts/1911_vm.prefab", view );
 
 		context.Add( ResourceType.Texture, BonelabWeaponIcons.Icon1911Path, new BonelabIconLoader( BonelabWeaponIcons.Icon1911Png ) );
+		context.Add( ResourceType.Texture, BonelabWeaponIcons.IconRiflePath, new BonelabIconLoader( BonelabWeaponIcons.IconRiflePng ) );
+		context.Add( ResourceType.Texture, BonelabWeaponIcons.IconSmgPath, new BonelabIconLoader( BonelabWeaponIcons.IconSmgPng ) );
+		context.Add( ResourceType.Texture, BonelabWeaponIcons.IconShotgunPath, new BonelabIconLoader( BonelabWeaponIcons.IconShotgunPng ) );
 
 		var weapon = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.Weapon );
 		weapon.Tags.Add( "weapon" );
@@ -232,6 +243,27 @@ public sealed class Mount : GameMount
 		// blocks). Drop those entries so the icon regenerates from PreviewModel.
 		ForgetSpawnThumbnail( "mount://bonelab/entities/weapons/1911.prefab",
 			"mount://bonelab/models/handgun_1911.vmdl", "mount://bonelab/models/1911_preview.vmdl" );
+
+		foreach ( var def in BonelabFirearmCatalog.All )
+		{
+			var rootName = ModelRoot( def.ModelPath );
+			firearmRoots.TryGetValue( rootName, out var rootRef );
+			if ( rootRef.IsNull )
+				Log.Warning( $"[BONELAB] Could not find prefab root '{rootName}' for firearm '{def.Key}'." );
+
+			var vmPath = $"entities/weapons/parts/{def.Key}_vm.prefab";
+			context.Add( ResourceType.PrefabFile, vmPath, new BonelabFirearmPrefabLoader( def, BonelabWeaponPrefabKind.ViewModel, rootRef ) );
+
+			var wmPath = $"entities/weapons/parts/{def.Key}_wm.prefab";
+			context.Add( ResourceType.PrefabFile, wmPath, new BonelabFirearmPrefabLoader( def, BonelabWeaponPrefabKind.WorldModel, rootRef ) );
+
+			var firearm = new BonelabFirearmPrefabLoader( def, BonelabWeaponPrefabKind.Weapon, rootRef );
+			firearm.Tags.Add( "weapon" );
+			var prefabPath = $"entities/weapons/{def.Key}.prefab";
+			context.Add( ResourceType.PrefabFile, prefabPath, firearm );
+
+			ForgetSpawnThumbnail( $"mount://bonelab/{prefabPath}", $"mount://bonelab/{def.ModelPath}.vmdl" );
+		}
 	}
 
 	static void ForgetSpawnThumbnail( string prefabPath, params string[] previewModels )

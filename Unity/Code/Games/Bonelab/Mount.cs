@@ -185,17 +185,36 @@ public sealed class Mount : GameMount
 
 	internal override float MapLightScale => 0.2f;
 
-	internal override int IndexRevision => 8;
+	internal override int IndexRevision => 9;
 
 	/// <summary>BONELAB guns draw large yellow VR hint blocks with this material; never include them in models.</summary>
 	internal override bool IsMarker( string material ) =>
 		base.IsMarker( material ) || string.Equals( material, "mat_highlight_gun_helper", StringComparison.OrdinalIgnoreCase );
+
+	ObjectRef handgun1911Root;
+
+	internal override void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader )
+	{
+		if ( string.Equals( name, "handgun_1911", StringComparison.OrdinalIgnoreCase ) )
+			handgun1911Root = obj;
+	}
 
 	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) =>
 		MapLogic.Build( levels, bodies );
 
 	internal override void AddExtraResources( MountContext context )
 	{
+		if ( !handgun1911Root.IsNull )
+		{
+			// Split the 1911 into independently animatable parts and a fresh preview path so old
+			// cached thumbnails (which still contained the yellow VR helper mesh) are regenerated.
+			foreach ( var part in new[] { "body", "slide", "hammer", "trigger", "all" } )
+			{
+				var path = part == "all" ? "models/1911_preview" : $"models/1911_{part}";
+				context.Add( ResourceType.Model, path, new Bonelab1911PartModelLoader( handgun1911Root, part ) );
+			}
+		}
+
 		var world = new Bonelab1911PrefabLoader( BonelabWeaponPrefabKind.WorldModel );
 		context.Add( ResourceType.PrefabFile, "entities/weapons/parts/1911_wm.prefab", world );
 

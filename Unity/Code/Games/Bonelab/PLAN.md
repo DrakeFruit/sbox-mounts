@@ -263,7 +263,10 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   BONELAB lights are mostly baked (`isBaked`, `m_Lightmapping = 2`) with a black ambient
   probe. Baked lighting now comes from the map's real Unity lightmaps: the loader reads
   mesh UV1, renderer `m_LightmapIndex` / `m_LightmapTilingOffset`, and each scene's
-  `LightmapSettings` color/direction references; `standard.shader` samples the BC6H HDR
+  `LightmapSettings` color/direction references. Static-batched `Combined Mesh` UV1 is
+  already atlas-packed, so only non-batched renderers receive the retained lightmap
+  scale/offset; applying it twice caused the visible dark/light wall patches.
+  `standard.shader` samples the BC6H HDR
   color and BC7 direction maps with UV2, applies Unity's `DecodeDirectionalLightmap`
   (converting the Unity Y-up direction vector to s&box Z-up axes), and adds albedo ×
   baked radiance while keeping the surface lit so realtime **non-baked** lights still

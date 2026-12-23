@@ -233,7 +233,9 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 					lightmap = reference.Color;
 					lightmapDirection = reference.Direction;
 					lightmapDirectionTexture = reference.Direction.IsNull ? null : LoadLightmap( reference.Direction );
-					lightmapTiling = renderer.LightmapTilingOffset;
+					// Static-batched Unity meshes already contain atlas UVs in UV1;
+					// regular renderers still need their per-renderer lightmap ST.
+					lightmapTiling = renderer.IsBatched ? new Vector4( 1, 1, 0, 0 ) : renderer.LightmapTilingOffset;
 				}
 			}
 

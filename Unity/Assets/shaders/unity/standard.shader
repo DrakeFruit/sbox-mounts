@@ -30,6 +30,7 @@ public struct Standard : ISurface
 	// Unity's BC6H HDR color + BC7 directional lightmaps; sampled with the mesh's second UV set.
 	Texture2D Lightmap;
 	Texture2D LightmapDirection;
+	[Sampler( Filter.Trilinear, Address.Clamp )] SamplerState LightmapSampler;
 	float LightmapScale = 1;
 	float LightmapDirectional = 1;
 
@@ -73,12 +74,14 @@ public struct Standard : ISurface
 		float3 baked = 0;
 		if ( UseLightmap )
 		{
-			baked = i.Sample( Lightmap, i.Uv2 ).rgb * LightmapScale;
+			float2 lightmapDx = ddx( i.Uv2 );
+			float2 lightmapDy = ddy( i.Uv2 );
+			baked = i.SampleGrad( Lightmap, i.Uv2, lightmapDx, lightmapDy, LightmapSampler ).rgb * LightmapScale;
 			if ( LightmapDirectional )
 			{
 				// Unity's DecodeDirectionalLightmap: directionality is packed in alpha as
 				// the rebalancing coefficient for the dominant baked light direction.
-				float4 dir = i.Sample( LightmapDirection, i.Uv2 );
+				float4 dir = i.SampleGrad( LightmapDirection, i.Uv2, lightmapDx, lightmapDy, LightmapSampler );
 				float3 bakedNormal = NormalStrength != 0 ? o.Normal : i.Normal;
 				// The direction map is in Unity's Y-up world space; convert to s&box's Z-up axes.
 				float3 dirUnity = dir.rgb - 0.5;

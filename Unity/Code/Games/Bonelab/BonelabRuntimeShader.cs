@@ -175,7 +175,15 @@ public struct BonelabRuntimeHoloWall : ISurface
 			{
 				if ( !bindings.TryGetValue( Convert.ToInt32( match.Groups["register"].Value ), out var property ) )
 					return "float4(0, 0, 0, 0)";
-				return $"i.{match.Groups["method"].Value}( {property}, {match.Groups["args"].Value} )";
+				var method = match.Groups["method"].Value;
+				if ( method == "SampleGrad" )
+				{
+					// Box-projected cube direction derivatives blow up at grazing angles and
+					// produce black/invalid mip sampling in the Slang surface path.
+					var args = match.Groups["args"].Value.Split( ',' );
+					return $"i.SampleLevel( {property}, normalize( {args[0].Trim()} ), 0.0 )";
+				}
+				return $"i.{method}( {property}, {match.Groups["args"].Value} )";
 			} );
 	}
 

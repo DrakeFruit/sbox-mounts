@@ -281,6 +281,19 @@ public sealed class Mount : GameMount
 	internal override Material CreateMaterial( string path, MaterialData data ) =>
 		BonelabMaterial.Create( this, path, data, ShaderKey( data.Shader ) );
 
+	internal override async Task<Material> CreateMaterialAsync( string path, MaterialData data )
+	{
+		var key = ShaderKey( data.Shader );
+		if ( key.StartsWith( "holographicwall", StringComparison.Ordinal ) )
+		{
+			var shader = await BonelabRuntimeShader.CompileAsync( data.Shader, data );
+			if ( shader is not null )
+				return BonelabMaterial.CreateRuntimeHoloWall( this, path, data, shader );
+		}
+
+		return BonelabMaterial.Create( this, path, data, key );
+	}
+
 	/// <summary>BONELAB keeps each shader in a bundle named after it.</summary>
 	string ShaderKey( ObjectRef shader )
 	{

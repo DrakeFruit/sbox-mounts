@@ -3,11 +3,51 @@ namespace Unity.Bonelab;
 /// <summary>Fills in s&amp;box materials for BONELAB's shaders. The key is the shader bundle's name without its hash.</summary>
 internal static class BonelabMaterial
 {
+	public static Material CreateRuntimeHoloWall( GameMount mount, string path, MaterialData data, BonelabCompiledShader shader )
+	{
+		var material = Material.Create( path, shader.Shader );
+		material.SetFeature( "F_RENDER_BACKFACES", data.Float( "_Cull", 2 ) == 0 ? 1 : 0 );
+		foreach ( var (name, value) in data.Floats )
+			material.Set( name, value );
+		foreach ( var (name, value) in data.Colors )
+			material.Set( name, value );
+
+		foreach ( var property in shader.TextureProperties )
+		{
+			if ( property.Name.StartsWith( "unity_", StringComparison.Ordinal ) ) continue;
+			var texture = data.Textures.TryGetValue( property.Name, out var slot )
+				? mount.LoadTexture( slot.Texture )
+				: null;
+
+			if ( texture is null && property.Dimension == 4 )
+			{
+				var cube = data.Textures.FirstOrDefault( entry => entry.Value.Texture.Class == ClassId.Cubemap );
+				if ( !cube.Equals( default( KeyValuePair<string, MaterialData.TextureSlot> ) ) )
+					texture = mount.LoadTexture( cube.Value.Texture );
+			}
+
+			var fallback = property.Dimension == 4 ? WhiteCube()
+				: property.DefaultName == "black" ? Texture.Black : Texture.White;
+			material.Set( property.Name, texture ?? fallback );
+		}
+
+		return material;
+	}
+
+	static Texture whiteCube;
+	static Texture WhiteCube()
+	{
+		if ( whiteCube is not null ) return whiteCube;
+		var pixels = new byte[6 * 4];
+		Array.Fill( pixels, (byte)255 );
+		whiteCube = Texture.CreateCube( 1, 1, ImageFormat.RGBA8888 )
+			.WithName( "bonelab_white_cube" ).WithMips( 1 ).WithStaticUsage().WithData( pixels ).Finish();
+		return whiteCube;
+	}
+
 	public static Material Create( GameMount mount, string path, MaterialData data, string key )
 	{
 		if ( key == "skycubemap" ) return CreateSkyCubemap( mount, path, data );
-		if ( key.StartsWith( "holographicwall", StringComparison.Ordinal ) ) return CreateHoloWall( mount, path, data );
-
 		var material = Material.Create( path, "shaders/unity/standard.shader" );
 
 		bool Has( string keyword ) => data.Keywords.Contains( keyword );
@@ -80,34 +120,4 @@ internal static class BonelabMaterial
 		return material;
 	}
 
-	static Material CreateHoloWall( GameMount mount, string path, MaterialData data )
-	{
-		var material = Material.Create( path, "shaders/bonelab/holowall.shader" );
-		material.SetFeature( "F_RENDER_BACKFACES", data.Float( "_Cull", 2 ) == 0 ? 1 : 0 );
-
-		// These correspond to the UnityPerMaterial constants read by the compiled shader.
-		material.Set( "g_vScreenColor", data.Color( "_ScreenColor", Color.White ) );
-		material.Set( "g_vEmissionNoiseColor", data.Color( "_EmissionNoiseColor", new Color( 0, 0, 0, 0 ) ) );
-		material.Set( "g_vBoxScale", data.Color( "_Boxscale", new Color( 1, 1, 1, 0 ) ).ToVector() );
-		material.Set( "g_vPos", data.Color( "_Pos", new Color( 0, 0, 0, 0 ) ).ToVector() );
-		material.Set( "g_vPos2", data.Color( "_Pos2", new Color( 0, 0, 0, 0 ) ).ToVector() );
-		material.Set( "g_flNormalScale", data.Float( "_NormalScale", 1 ) );
-		material.Set( "g_flNoiseScale", data.Float( "_NoiseScale", 1 ) );
-		material.Set( "g_flNoiseSpeed", data.Float( "_NoiseSpeed", 0 ) );
-		material.Set( "g_flThreshold", data.Float( "_Threshold", 0 ) );
-		material.Set( "g_flMetallic", data.Float( "_Metallic", 0 ) );
-		material.Set( "g_flSmoothness", data.Float( "_Smoothness", 0 ) );
-
-		if ( data.Textures.TryGetValue( "_EmissionMask", out var maskSlot ) )
-			material.Set( "g_vEmissionMaskST", new Vector4( maskSlot.Scale.x, maskSlot.Scale.y, maskSlot.Offset.x, maskSlot.Offset.y ) );
-
-		var cube = mount.LoadTexture( data.Texture( "_CubeBG" ) );
-		material.Set( "g_bUseCube", cube is not null );
-		if ( cube is not null ) material.Set( "g_tCubeBG", cube );
-
-		// Missing mask and noise textures default to white, as the shader properties do.
-		material.Set( "g_tEmissionMask", mount.LoadTexture( data.Texture( "_EmissionMask" ) ) ?? Texture.White );
-		material.Set( "g_tEmissionNoisePattern", mount.LoadTexture( data.Texture( "_EmissionNoisePattern" ) ) ?? Texture.White );
-		return material;
-	}
 }

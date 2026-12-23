@@ -1,9 +1,10 @@
 # BONELAB mount plan (Unity mounting tools)
 
-Status: **M0–M5 done** (2026-12-22) — props, materials, sounds, avatars, static maps
-for all 29 levels, Unity Terrain, and a decompile-based holowall shader; polish ongoing
-(terrain grass/details/trees, `simpleskybox`/`skygradient`, other custom shaders,
-non-PCM audio). Target project: this repo's `Unity/` mount project.
+Status: **M0–M5 done** (2026-12-22), runtime shader recompile prototype (2026-12-23) -
+props, materials, sounds, avatars, static maps for all 29 levels, Unity Terrain, and
+client-local holowall shader recompilation; polish ongoing (terrain grass/details/trees,
+`simpleskybox`/`skygradient`, other custom shaders, non-PCM audio). Target project: this
+repo's `Unity/` mount project.
 Reference game install: `/home/davidg/.local/share/Steam/steamapps/common/BONELAB`
 (Steam app `1592190`). All facts below were verified against that install; BONELAB
 is installed and up to date (Revision build `2021.3.16f1`, Nov 2026 files).
@@ -275,29 +276,24 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   `02bonelabhub` (8.0s, 558), `03longrun` (1.8s, 130). Gunrange and hub render lit and
   matte in editor screenshots; gunrange floor collision traced; spawn point verified at
   `-1909.4, 689, 0`.
-- **Sky walls / holowall (done, decompiled)**: BONELAB puts most skyboxes on physical
-  meshes using `SLZ/Holographic Wall` / `Holographic Wall Simple` (bundle stems
-  `holographicwall`, `holographicwallsimple`). The real compiled shader was extracted
-  from the Shader object's LZ4-compressed subprogram blob (7 sub-blobs, 2,684 DXBC
-  variants), disassembled with `d3dasm` (Rust), and reproduced in
-  `Unity/Assets/shaders/bonelab/holowall.shader` + `BonelabMaterial.CreateHoloWall`:
-  - `_CubeBG` is box-projected: view ray from camera through world position intersected
-    with bounds `_Boxscale + _Pos` (ray > 0) / `_Pos2 - _Boxscale` (ray < 0), sampling
-    direction = hit point - `_Pos`. All box/world/camera values are **Unity metres**, so
-    sbox world/camera positions are converted (`(-y, z, x) / 39.37`) before the math.
-  - `cube = CubeBG(dir) * _ScreenColor`; `masked = cube * EmissionMask.rgb` (ST from
-    `_EmissionMask`); `lerped = EmissionNoiseColor.a * (1 - masked) + masked`.
-  - Noise: two scrolling samples of `_EmissionNoisePattern`:
-    `uv1 = uv*0.13*_NoiseScale + frac(time*_NoiseSpeed*(0.01,0.015))`,
-    `uv2 = uv*0.20*_NoiseScale + frac(time*_NoiseSpeed*(-0.0135,-0.0105))`,
-    `noise = saturate(n1.x*n2.x - _Threshold)`;
-    `holo = cube.a * (noise*_EmissionNoiseColor.rgb*lerped) + masked`.
-  - There is **no fresnel/close-range vignette** in the compiled shader; the earlier
-    vignette was an artifact of the approximation. Missing mask/noise textures default to
-    white; missing `_CubeBG` acts as white with alpha 1. The pass is normally a full
-    URP-lit PBR surface (main light, SH probe, reflection probe, bump map with
-    `_NormalScale`, `_Metallic`, `_Smoothness`); the mount renders the hologram emission
-    unlit, which carries the sky look.
+- **Sky walls / holowall (done, runtime recompiled from local install)**: BONELAB puts
+  most skyboxes on physical meshes using `SLZ/Holographic Wall` / `Holographic Wall
+  Simple` (bundle stems `holographicwall`, `holographicwallsimple`). No BONELAB shader
+  source or bytecode is checked in. The mount ships only generic tooling: it reads the
+  Shader object's type tree and compressed platform subprograms from the owner's local
+  install (`UnityShaderBlob`), extracts DXBC on the client, decompiles the pixel program
+  with the sandboxed MIT `DXDecompiler`, repairs generated HLSL widths (`BonelabDxbcHlsl`),
+  and emits a Slang `ISurface` that compiles through `Shader.CompileAsync` into s&box's
+  client-local cache (`BonelabRuntimeShader`). Material constants come from Unity's
+  per-material cbuffer metadata; texture registers are bound to the material's named
+  properties; s&box surface inputs replace Unity's stripped global transforms, camera,
+  time and light constants.
+  - The runtime path covers the `holographicwall*` family; other custom shaders still use
+    the generic standard material, and failed local recompiles fall back to that material.
+  - Decompiler compatibility fixes are kept in `Code/ThirdParty/DXDecompiler`: missing
+    RDEF/null guards, operand modifiers (negation/abs), simplified enum descriptions, and
+    sandbox-safe numeric unions. License/notice: `Code/ThirdParty/DXDecompiler/LICENSE`,
+    `Unity/ThirdPartyNotices.txt`.
   - `skycubemap` materials (`Skybox_baking`, haze skyboxes) become real
     `shaders/unity/sky.shader` materials so `SkyBox2D` accepts them (it rejects other
     shaders and falls back to the default day sky).
@@ -310,9 +306,13 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
     a fuzzy diffuse shader with no smoothness/metallic inputs; its material's
     `_Smoothness = 0.737` is stale data. Non-PBR shaders now default to roughness 0.9 and
     metalness 0 (grass verified at roughness 0.90, matte).
-  - Verified on `halfwaypark`: authored panorama sky + vivid holowall sky walls at the
-    right exposure, no vignette. Remaining: `simpleskybox`/`skygradient` mesh sky shaders
-    still generic; non-PCM audio; scene streaming.
+  - Verified on `halfwaypark`: `local_skywall_halfwaypark.vmat` resolves to
+    `compiled/bonelab/runtime/...shader` across 25 static fragments and renders the
+    panorama sky wall from the local install without runtime compile errors. That map is
+    still using the engine's generic transform pipeline for all other materials. Remaining:
+    `simpleskybox`/`skygradient` mesh sky shaders still generic; broader custom-shader
+    coverage and more accurate Unity built-in uniform mapping; non-PCM audio; scene
+    streaming.
 - **Terrain (done, basic)**:
   - New `Formats/Terrain.cs` (`TerrainDataInfo`, `TerrainLayerData`, class ids 156, 218,
     154, 1953259897) and `Loaders/TerrainBuilder.cs`; `MapLoader` visits

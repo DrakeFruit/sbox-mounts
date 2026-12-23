@@ -1,0 +1,4 @@
+DXDecompiler
+Copyright (c) 2021 spacehamster
+Licensed under the MIT License. The license text is included at
+Code/ThirdParty/DXDecompiler/LICENSE.

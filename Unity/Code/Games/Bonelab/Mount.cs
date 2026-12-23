@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Unity.Bonelab;
 
 public sealed class Mount : GameMount
@@ -14,11 +16,17 @@ public sealed class Mount : GameMount
 
 	readonly Dictionary<string, string> levelBundles = new( StringComparer.OrdinalIgnoreCase );
 	readonly Dictionary<string, List<string>> levelExtras = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> spawnableBundles = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string> spawnableTitles = new( StringComparer.OrdinalIgnoreCase );
+	readonly Dictionary<string, string[]> spawnableTags = new( StringComparer.OrdinalIgnoreCase );
 
 	internal override IEnumerable<string> BundleFiles( BaseFileSystem files )
 	{
 		levelBundles.Clear();
 		levelExtras.Clear();
+		spawnableBundles.Clear();
+		spawnableTitles.Clear();
+		spawnableTags.Clear();
 
 		var root = $"{DataFolder}/{BundlesRoot}";
 
@@ -41,6 +49,104 @@ public sealed class Mount : GameMount
 			Remember( group, rest, path );
 			foreach ( var file in added ) yield return file;
 		}
+
+		IndexSpawnables( files, root );
+	}
+
+	void IndexSpawnables( BaseFileSystem files, string root )
+	{
+		var bundlesByStem = files.FindFile( root, "*.bundle", true )
+			.Where( relative => relative.Count( c => c == '/' ) == 1
+				&& relative[..relative.IndexOf( '/' )].EndsWith( "_spawnables_assets_spawnable", StringComparison.OrdinalIgnoreCase ) )
+			.GroupBy( relative => Normalize( Path.GetFileNameWithoutExtension( relative ) ), StringComparer.OrdinalIgnoreCase )
+			.ToDictionary( group => group.Key, group => group.Select( relative => $"{root}/{relative}" ).ToArray(),
+				StringComparer.OrdinalIgnoreCase );
+
+		foreach ( var relative in files.FindFile( root, "*.pallet.json", true ) )
+		{
+			using var stream = files.OpenRead( $"{root}/{relative}" );
+			using var document = JsonDocument.Parse( stream );
+			if ( !document.RootElement.TryGetProperty( "objects", out var objects ) ) continue;
+
+			foreach ( var item in objects.EnumerateObject() )
+			{
+				var value = item.Value;
+				if ( !value.TryGetProperty( "isa", out var isa )
+					|| !isa.TryGetProperty( "type", out var type )
+					|| !type.GetString().StartsWith( "crate-spawnable", StringComparison.OrdinalIgnoreCase ) ) continue;
+				if ( !value.TryGetProperty( "barcode", out var barcodeValue )
+					|| !value.TryGetProperty( "title", out var titleValue ) ) continue;
+
+				var barcode = barcodeValue.GetString();
+				var title = titleValue.GetString();
+				if ( string.IsNullOrWhiteSpace( barcode ) || string.IsNullOrWhiteSpace( title ) ) continue;
+
+				string stem = Normalize( title );
+				bundlesByStem.TryGetValue( stem, out var options );
+				if ( options is null )
+				{
+					// A few pallet titles do not match their source bundle name.
+					var shortBarcode = barcode[(barcode.LastIndexOf( '.' ) + 1)..];
+					bundlesByStem.TryGetValue( Normalize( shortBarcode ), out options );
+				}
+				if ( options is null ) continue;
+
+				bool core = barcode.StartsWith( "SLZ.BONELAB.CORE.", StringComparison.OrdinalIgnoreCase );
+				var bundle = options.FirstOrDefault( path => path.Contains( core ? "bonelabcore_" : "bonelabcontent_", StringComparison.OrdinalIgnoreCase ) )
+					?? options[0];
+				spawnableBundles[barcode] = bundle;
+				spawnableTitles[barcode] = title;
+				spawnableTags[barcode] = value.TryGetProperty( "tags", out var tags )
+					? tags.EnumerateArray().Select( tag => tag.GetString() ?? "" ).ToArray()
+					: [];
+			}
+		}
+	}
+
+	static string Normalize( string value ) =>
+		string.Concat( value.Where( char.IsLetterOrDigit ) ).ToLowerInvariant();
+
+	internal ModelLoader ResolveSpawnable( string barcode )
+	{
+		if ( !spawnableBundles.TryGetValue( barcode, out var bundle ) ) return null;
+		var candidates = Models().Where( model => string.Equals( model.SourceBundle, bundle, StringComparison.OrdinalIgnoreCase ) ).ToArray();
+		if ( candidates.Length == 0 ) return null;
+
+		var title = spawnableTitles.GetValueOrDefault( barcode, "" );
+		var normalizedTitle = Normalize( title );
+		return candidates
+			.OrderByDescending( model => Normalize( model.RootName ) == normalizedTitle )
+			.ThenByDescending( model => Normalize( Path.GetFileNameWithoutExtension( model.Path ) ) == normalizedTitle )
+			.ThenBy( model => model.Path, StringComparer.OrdinalIgnoreCase )
+			.First();
+	}
+
+	internal string ResolveSpawnableQuery( string tagFilter, string titleFilter, string tempBarcode, string fallback )
+	{
+		static bool EmptyFilter( string value ) => string.IsNullOrWhiteSpace( value )
+			|| value.Equals( "null.empty.barcode", StringComparison.OrdinalIgnoreCase );
+
+		if ( !string.IsNullOrWhiteSpace( tempBarcode ) && spawnableBundles.ContainsKey( tempBarcode ) )
+			return tempBarcode;
+		if ( EmptyFilter( tagFilter ) && EmptyFilter( titleFilter ) ) return fallback;
+
+		var matches = spawnableBundles.Keys
+			.Where( barcode => EmptyFilter( titleFilter )
+				|| spawnableTitles.GetValueOrDefault( barcode, "" ).Contains( titleFilter, StringComparison.OrdinalIgnoreCase ) )
+			.Where( barcode => EmptyFilter( tagFilter )
+				|| spawnableTags.GetValueOrDefault( barcode, [] ).Any( tag => tag.Equals( tagFilter, StringComparison.OrdinalIgnoreCase ) ) )
+			.OrderBy( barcode => barcode, StringComparer.OrdinalIgnoreCase );
+		return matches.FirstOrDefault() ?? fallback;
+	}
+
+	internal string WeaponPrefabPath( ModelLoader model )
+	{
+		if ( string.Equals( model.Path, "mount://bonelab/models/handgun_1911.vmdl", StringComparison.OrdinalIgnoreCase ) )
+			return "mount://bonelab/entities/weapons/1911.prefab";
+
+		var definition = BonelabFirearmDatabase.All.FirstOrDefault( def =>
+			string.Equals( model.Path, $"mount://bonelab/{def.ModelPath}.vmdl", StringComparison.OrdinalIgnoreCase ) );
+		return definition is null ? null : $"mount://bonelab/entities/weapons/{definition.Key}.prefab";
 	}
 
 	static bool Include( string group, string relative )
@@ -206,8 +312,11 @@ public sealed class Mount : GameMount
 			firearmRoots[name] = obj;
 	}
 
-	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) =>
+	internal override void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies )
+	{
 		MapLogic.Build( levels, bodies );
+		BonelabCrateSpawner.Build( this, levels );
+	}
 
 	internal override void AddExtraResources( MountContext context )
 	{

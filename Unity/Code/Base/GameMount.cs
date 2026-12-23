@@ -107,6 +107,7 @@ public abstract class GameMount : BaseGameMount
 
 	internal string PathOf( ObjectRef asset ) => resources.GetValueOrDefault( asset )?.Path;
 	internal ModelLoader ModelFor( ObjectRef obj ) => resources.GetValueOrDefault( obj ) as ModelLoader;
+	internal IEnumerable<ModelLoader> Models() => resources.Values.OfType<ModelLoader>().Distinct();
 	internal string ShaderName( ObjectRef shader ) => shaders.Value.GetValueOrDefault( shader, "" );
 	internal Texture LoadTexture( ObjectRef texture ) => PathOf( texture ) is { } path ? Texture.Load( path ) : null;
 	internal Material LoadMaterial( ObjectRef material ) => PathOf( material ) is { } path ? Material.Load( path ) : null;

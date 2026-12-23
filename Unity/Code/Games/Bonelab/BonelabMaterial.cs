@@ -11,11 +11,15 @@ internal static class BonelabMaterial
 		var material = Material.Create( path, "shaders/unity/standard.shader" );
 
 		bool Has( string keyword ) => data.Keywords.Contains( keyword );
+		// Apollo's orange body material is authored with the Fluorescence shader. Its albedo is
+		// grayscale; `_FluorescenceTint` supplies the orange, while `_AlbedotoFluorescence`
+		// enables that conversion. Preserve its MAS map through the standard PBR path as well.
+		bool fluorescence = key.StartsWith( "fluorescence", StringComparison.Ordinal );
 		// LitMAS maps pack metallic (R), occlusion (G) and smoothness (B); the alpha channel is unused.
 		bool litmas = key.StartsWith( "litmas", StringComparison.Ordinal );
 		// Only these shaders actually declare smoothness/metallic. Other SLZ materials keep stale values in
 		// those slots (for example the fuzzy grass shader), which used to make them mirror-like.
-		bool pbr = litmas || key.Contains( "Universal Render Pipeline", StringComparison.Ordinal )
+		bool pbr = litmas || fluorescence || key.Contains( "Universal Render Pipeline", StringComparison.Ordinal )
 			|| key is "lit" or "simplelit" or "litdecalsplatter" or "litsubsurfaceparallax" or "panningnormalpbr"
 				or "parallax" or "parallaxadd" or "parallaxcubemap" or "parallaxcubemapdepthfade" or "parallaxscope"
 				or "slz_terrainpbr" or "m3_surface_textured";
@@ -36,6 +40,8 @@ internal static class BonelabMaterial
 		material.SetTexture( mount, "g_tColor", data, slot );
 		material.SetTransform( data, slot );
 		var color = data.Color( "_BaseColor", data.Color( "_Color", Color.White ) );
+		if ( fluorescence && data.Float( "_AlbedotoFluorescence" ) > 0 )
+			color = data.Color( "_FluorescenceTint", color );
 		material.Set( "g_vMainColor", color.ToLinear() );
 		material.Set( "g_flAlphaTestReference", data.Float( "_Cutoff", data.Float( "_AlphaCutoff", 0.5f ) ) );
 		material.Set( "g_flMetalness", pbr ? data.Float( "_Metallic" ) : 0f );

@@ -278,7 +278,9 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   Material fix: BONELAB's LitMAS `_MetallicGlossMap` is a **MAS** texture (R = metallic,
   G = AO, B = smoothness, A unused). `standard.shader` gained `GlossMapIsMAS`; shader
   routing uses the shader-bundle stem (`ShaderKey`), because bundle Shader objects don't
-  match ScriptMapper names.
+  match ScriptMapper names. The `fluorescence` shader path now uses
+  `_FluorescenceTint` when `_AlbedotoFluorescence` is enabled and preserves its MAS
+  texture, restoring Apollo's orange body material.
 - **M5 (done, polish ongoing)**: all 29 `bonelabcontent` levels enabled
   (`MapFilter = null`, `IndexRevision = 5`): mount cold ~4.9s → 10,827 resources
   (30 scenes incl. loose `scene_GameBootstrap`, 2,018 models, 6,210 textures,
@@ -400,6 +402,13 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
     rest and their cart-mounted buttons follow the cart; Descent's cart moves on E.
     Still unsupported: `CartMultiStop` (BONELAB Hub), `DoorControl`, most logic-gate
     nodes, and non-cart event targets (SFX, level jumps, achievements, SetActive).
+  - **CrateSpawner prefab content**: reads the serialized barcode/query/manual fields,
+    resolves barcodes through the install's pallet JSON and spawnable bundles, then
+     spawns at the marker's already-converted world transform. Standard props and
+     skinned content use the bundle's generated model and collision; supported firearms
+     clone the mount's functional weapon prefabs. Halfway Park verified: 70 spawned,
+     zero unresolved. Full Marrow prefab scripts are not Unity-compatible: NPC AI,
+     vehicle controls, and spawnable-specific interactions still need s&box equivalents.
 
 ## 7. Risks / unknowns
 

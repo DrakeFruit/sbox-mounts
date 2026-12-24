@@ -11,12 +11,21 @@ internal sealed class NTTArchive
 	internal readonly record struct Asset( string Name, long Offset, int CompressedSize, int Size );
 
 	public IReadOnlyList<Asset> Models { get; }
+	public IReadOnlyList<Asset> Materials { get; }
+	public IReadOnlyList<Asset> Textures { get; }
+	public IReadOnlyList<Asset> TextureSets { get; }
+	public IReadOnlyList<Asset> ShaderBlobs { get; }
 
-	NTTArchive( Func<Stream> openRead, string path, IReadOnlyList<Asset> models )
+	NTTArchive( Func<Stream> openRead, string path, IReadOnlyList<Asset> models, IReadOnlyList<Asset> materials,
+		IReadOnlyList<Asset> textures, IReadOnlyList<Asset> textureSets, IReadOnlyList<Asset> shaderBlobs )
 	{
 		this.openRead = openRead;
 		this.path = path;
 		Models = models;
+		Materials = materials;
+		Textures = textures;
+		TextureSets = textureSets;
+		ShaderBlobs = shaderBlobs;
 	}
 
 	public static NTTArchive Open( string path, Func<Stream> openRead )
@@ -106,16 +115,34 @@ internal sealed class NTTArchive
 			byHash[ReadUInt64BigEndian( reader )] = i;
 
 		var models = new List<Asset>();
+		var materials = new List<Asset>();
+		var textures = new List<Asset>();
+		var textureSets = new List<Asset>();
+		var shaderBlobs = new List<Asset>();
 		foreach ( string name in fileNames )
 		{
-			if ( !name.EndsWith( ".model", StringComparison.OrdinalIgnoreCase ) ) continue;
+			string extension = Path.GetExtension( name );
+			if ( !extension.Equals( ".model", StringComparison.OrdinalIgnoreCase ) &&
+				 !extension.Equals( ".material", StringComparison.OrdinalIgnoreCase ) &&
+				 !extension.Equals( ".texture", StringComparison.OrdinalIgnoreCase ) &&
+				 !extension.Equals( ".nxg_textures", StringComparison.OrdinalIgnoreCase ) &&
+				 !extension.Equals( ".pc_shaders", StringComparison.OrdinalIgnoreCase ) )
+				continue;
 			if ( !byHash.TryGetValue( NameHash( name ), out int fileIndex ) ) continue;
 
 			var entry = index[fileIndex];
-			models.Add( new( name, entry.Offset, entry.CompressedSize, entry.Size ) );
+			var asset = new Asset( name, entry.Offset, entry.CompressedSize, entry.Size );
+			switch ( extension.ToLowerInvariant() )
+			{
+				case ".model": models.Add( asset ); break;
+				case ".material": materials.Add( asset ); break;
+				case ".texture": textures.Add( asset ); break;
+				case ".nxg_textures": textureSets.Add( asset ); break;
+				case ".pc_shaders": shaderBlobs.Add( asset ); break;
+			}
 		}
 
-		return new( openRead, path, models );
+		return new( openRead, path, models, materials, textures, textureSets, shaderBlobs );
 	}
 
 	public byte[] Read( Asset asset )
@@ -159,7 +186,7 @@ internal sealed class NTTArchive
 		if ( packed.Length == asset.Size )
 			return packed;
 
-		throw new NotSupportedException( $"{asset.Name}: unsupported model compression." );
+		throw new NotSupportedException( $"{asset.Name}: unsupported resource compression." );
 	}
 
 	internal static ulong NameHash( string name )

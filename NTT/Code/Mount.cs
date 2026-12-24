@@ -48,19 +48,56 @@ public sealed class SkywalkerMount : BaseGameMount
 			paths.Add( $"GAME{i}.DAT" );
 		paths.AddRange( DlcArchives );
 
-		var seen = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		var archives = new List<NTTArchive>();
 		foreach ( var archivePath in paths )
 		{
 			if ( !files.FileExists( archivePath ) ) continue;
+			archives.Add( NTTArchive.Open( archivePath, () => files.OpenRead( archivePath ) ) );
+		}
 
-			var archive = NTTArchive.Open( archivePath, () => files.OpenRead( archivePath ) );
+		var actualTexturePaths = new HashSet<string>(
+			archives.SelectMany( x => x.Textures ).Select( x => NTTResourcePath.FromName( x.Name ) ),
+			StringComparer.OrdinalIgnoreCase );
+		var seenTextures = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var archive in archives )
+		{
+			foreach ( var asset in archive.Textures )
+			{
+				string path = NTTResourcePath.FromName( asset.Name );
+				if ( !seenTextures.Add( path ) ) continue;
+				context.Add( ResourceType.Texture, path, new NTTTextureLoader( archive, asset ) );
+			}
+		}
+
+		foreach ( var archive in archives )
+		{
+			foreach ( var asset in archive.Textures )
+			{
+				string path = NTTResourcePath.FromName( asset.Name );
+				string alias = NTTResourcePath.WithoutDx11Suffix( path );
+				if ( alias is null || actualTexturePaths.Contains( alias ) || !seenTextures.Add( alias ) ) continue;
+				context.Add( ResourceType.Texture, alias, new NTTTextureLoader( archive, asset ) );
+			}
+		}
+
+		var seenMaterials = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var archive in archives )
+		{
+			foreach ( var asset in archive.Materials )
+			{
+				string path = NTTResourcePath.FromName( asset.Name );
+				if ( !seenMaterials.Add( path ) ) continue;
+				context.Add( ResourceType.Material, path, new NTTMaterialLoader( archive, asset ) );
+			}
+		}
+
+		var seenModels = new HashSet<string>( StringComparer.OrdinalIgnoreCase );
+		foreach ( var archive in archives )
+		{
 			foreach ( var asset in archive.Models )
 			{
-				var name = Path.ChangeExtension( asset.Name.Replace( '\\', '/' ), null );
-				if ( name.StartsWith( "assets/", StringComparison.OrdinalIgnoreCase ) )
-					name = name["assets/".Length..];
-				var path = name;
-				if ( !seen.Add( path ) ) continue;
+				string path = NTTResourcePath.FromName( asset.Name );
+				if ( !seenModels.Add( path ) ) continue;
 				context.Add( ResourceType.Model, path, new NTTModelLoader( archive, asset ) );
 			}
 		}

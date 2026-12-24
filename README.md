@@ -90,7 +90,7 @@ Games are ordered within each engine by the share of applicable features support
 
 | Game | Ident | Maps | NPCs | Weapons | Models | Anims | Sounds | Materials |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [LEGO Star Wars: The Skywalker Saga](https://store.steampowered.com/app/920210) | `skywalkersaga` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ❌ |
+| [LEGO Star Wars: The Skywalker Saga](https://store.steampowered.com/app/920210) | `skywalkersaga` | ❌ | ❌ | ❌ | ⚠️ | ❌ | ❌ | ⚠️ |
 
 ### Unity
 

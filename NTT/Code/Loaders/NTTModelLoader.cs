@@ -29,8 +29,14 @@ internal sealed class NTTModelLoader( NTTArchive archive, NTTArchive.Asset asset
 		var positions = new List<Vector3>();
 		var indices = new List<int>();
 		var material = Material.Load( "materials/default.vmat" );
+		if ( geometry.MaterialPaths.Count == 1 )
+		{
+			string materialPath = NTTResourcePath.FromName( geometry.MaterialPaths[0] );
+			if ( Material.Load( $"mount://{Host.Ident}/{materialPath}.vmat" ) is { IsError: false } loaded )
+				material = loaded;
+		}
 
-		foreach ( var part in geometry )
+		foreach ( var part in geometry.Parts )
 		{
 			var mesh = new Mesh( material )
 			{
@@ -75,11 +81,12 @@ internal static class NTTModel
 	const float Scale = 39.37f;
 
 	internal sealed record Part( List<NTTVertex> Vertices, List<Vector3> Positions, List<int> Indices );
+	internal sealed record Geometry( List<Part> Parts, List<string> MaterialPaths );
 	readonly record struct Attribute( byte Type, byte Format, byte Offset );
 
 	static readonly int[] FormatSizes = [0, 0, 8, 12, 16, 4, 8, 4, 4, 4];
 
-	public static List<Part> Read( byte[] bytes )
+	public static Geometry Read( byte[] bytes )
 	{
 		var result = new List<Part>();
 		ReadOnlySpan<byte> data = bytes;
@@ -93,13 +100,46 @@ internal static class NTTModel
 			if ( data.Slice( chunk + 4, 12 ).SequenceEqual( ".CC4HSER2CSG"u8 ) )
 			{
 				ReadOnlySpan<byte> csg = data.Slice( chunk + 20, checked((int)size - 16) );
-				return ReadGeometry( csg );
+				return new( ReadGeometry( csg ), ReadMaterialPaths( csg ) );
 			}
 
 			chunk = checked(chunk + (int)size + 4);
 		}
 
 		throw new InvalidDataException( "NTT model has no supported geometry chunk." );
+	}
+
+	static List<string> ReadMaterialPaths( ReadOnlySpan<byte> data )
+	{
+		if ( data.Length < 8 ) return [];
+		uint count = ReadU32BE( data, 0 );
+		if ( count > 4096 ) return [];
+
+		var result = new List<string>( (int)count );
+		int cursor = 8;
+		for ( int i = 0; i < count; i++ )
+		{
+			if ( cursor >= data.Length ) return [];
+			int pathLength = data[cursor++];
+			if ( pathLength == 0 || pathLength > data.Length - cursor ) return [];
+
+			ReadOnlySpan<byte> pathBytes = data.Slice( cursor, pathLength );
+			if ( pathBytes[^1] != 0 ) return [];
+			string path = System.Text.Encoding.Latin1.GetString( pathBytes[..^1] );
+			cursor += pathLength;
+
+			if ( cursor + 2 > data.Length ) return [];
+			int nameLength = ReadU16BE( data, cursor );
+			cursor += 2;
+			if ( nameLength == 0 || cursor + nameLength + 4 > data.Length || data[cursor + nameLength - 1] != 0 )
+				return [];
+			cursor += nameLength + 4;
+
+			if ( path.EndsWith( ".material", StringComparison.OrdinalIgnoreCase ) )
+				result.Add( path );
+		}
+
+		return result;
 	}
 
 	static List<Part> ReadGeometry( ReadOnlySpan<byte> data )
@@ -266,6 +306,7 @@ internal static class NTTModel
 	}
 
 	static uint ReadU32BE( ReadOnlySpan<byte> data, int offset ) => BinaryPrimitives.ReadUInt32BigEndian( data.Slice( offset, 4 ) );
+	static ushort ReadU16BE( ReadOnlySpan<byte> data, int offset ) => BinaryPrimitives.ReadUInt16BigEndian( data.Slice( offset, 2 ) );
 	static uint ReadU32LE( ReadOnlySpan<byte> data, int offset ) => BinaryPrimitives.ReadUInt32LittleEndian( data.Slice( offset, 4 ) );
 	static ushort ReadU16LE( ReadOnlySpan<byte> data, int offset ) => BinaryPrimitives.ReadUInt16LittleEndian( data.Slice( offset, 2 ) );
 	static float ReadF32( ReadOnlySpan<byte> data, int offset ) => BitConverter.Int32BitsToSingle( (int)ReadU32LE( data, offset ) );

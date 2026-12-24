@@ -1,0 +1,24 @@
+{
+  "Title": "LEGO Star Wars: The Skywalker Saga",
+  "Type": "mount",
+  "Org": "local",
+  "OrgTitle": null,
+  "Ident": "skywalkersaga",
+  "Schema": 1,
+  "IncludeSourceFiles": false,
+  "Resources": null,
+  "PublishUsedAssetsOnly": false,
+  "PackageReferences": [],
+  "EditorReferences": null,
+  "Mounts": [
+    "skywalkersaga"
+  ],
+  "IsStandaloneOnly": false,
+  "AI": {
+    "EnableMcpCommunication": true
+  },
+  "Metadata": {
+    "ParentPackage": "facepunch.sandbox",
+    "StartupScene": "scenes/sandbox.scene"
+  }
+}

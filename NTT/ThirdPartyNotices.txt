@@ -1,0 +1,12 @@
+NTT mount third-party code
+
+KrakenDecoder
+Copyright (c) 2026 Aliphaticus
+MIT License. See Code/ThirdParty/KrakenDecoder/LICENSE and NOTICE.
+
+The safe managed decoder supports Oodle Kraken (codec 6), the codec observed
+in the game's model archives. It decodes installed game data at runtime.
+No game data or proprietary game libraries are included in this project.
+
+The local compatibility adjustment allows zero-padded forward tANS lookahead
+at a Kraken stream's input boundary, as required by sampled TSS model payloads.

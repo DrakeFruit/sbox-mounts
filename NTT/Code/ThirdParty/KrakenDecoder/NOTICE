@@ -1,0 +1,20 @@
+Aliphaticus.KrakenDecoder
+============================
+
+This repository and its C# implementation are MIT-licensed.
+
+The Kraken framing and codec implementation are a clean C# port informed by:
+
+  oozextract
+  https://github.com/lvlvllvlvllvlvl/oozextract
+  tag: v0.5.5
+  commit: b5b43a275a3f34c48b8ea92b3ac7588bb793fa94
+  Cargo.toml package license: MIT
+  source archive SHA-256: b1195507be1a79bae259783148b670ecc7663587e4bee50f83b130a5f6ea3adc
+
+The reviewed source archive contains no separate LICENSE or NOTICE file. Its
+Cargo.toml declares the MIT license. The repository's MIT LICENSE file is
+retained with this package. This package neither vendors Rust source nor
+includes game assets or extracted fixtures.
+
+The project deliberately excludes game files, extracted assets, and fixtures.

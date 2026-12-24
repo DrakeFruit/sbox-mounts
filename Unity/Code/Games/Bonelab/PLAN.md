@@ -302,8 +302,18 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   per-material cbuffer metadata; texture registers are bound to the material's named
   properties; s&box surface inputs replace Unity's stripped global transforms, camera,
   time and light constants.
-  - The runtime path covers the `holographicwall*` family; other custom shaders still use
+  - The runtime path covers the `holographicwall*` family (`holographicwall`,
+    `holographicwallsimple`, `holographicwallcubelayer`); other custom shaders still use
     the generic standard material, and failed local recompiles fall back to that material.
+    `FixWidths` preserves texture sample coordinate vectors while narrowing destination
+    lanes (DXBC scalar samples otherwise produced `i.Sample(tex, r0.x)`), selects source
+    swizzle components by destination lane, and restores `_sat` clamps (the missing
+    `Mad_sat` clamp let the HDR blue Holo noise factor go negative and tinted stars red).
+    Runtime material textures use `g_t*` surface field names so API-version legacy
+    prefixing binds `g_tCubeBG`, `g_tEmissionMask`, and `g_tEmissionNoisePattern`
+    correctly. Simple/CubeLayer Holo layouts feed world position in TEXCOORD0 and UV in
+    TEXCOORD3; the full HoloWall layout feeds normal/tangent/bitangent and world position
+    in TEXCOORD3/4/5 plus UV in TEXCOORD8.
   - Decompiler compatibility fixes are kept in `Code/ThirdParty/DXDecompiler`: missing
     RDEF/null guards, operand modifiers (negation/abs), `rsq` emitted as `rsqrt` instead
     of `normalize`, simplified enum descriptions, and sandbox-safe numeric unions.
@@ -323,10 +333,11 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
     a fuzzy diffuse shader with no smoothness/metallic inputs; its material's
     `_Smoothness = 0.737` is stale data. Non-PBR shaders now default to roughness 0.9 and
     metalness 0 (grass verified at roughness 0.90, matte).
-  - Verified on `halfwaypark`: `local_skywall_halfwaypark.vmat` resolves to
-    `compiled/bonelab/runtime/...shader` across 25 static fragments and renders the
-    panorama sky wall from the local install without runtime compile errors. That map is
-    still using the engine's generic transform pipeline for all other materials. Remaining:
+  - Verified across all 29 maps: 27 distinct map materials compile and bind non-null
+    runtime textures (11/11 `holographicwallsimple`, 15/15 `holographicwall`, 1/1
+    `holographicwallcubelayer`). The Hub's `skyWall_Nebulae_blues` renders its
+    `Space_Nebula_BlueRed_Equirect_With_Star_Maks` cubemap after remounting, and
+    `halfwaypark` retains its working `local_skywall_halfwaypark.vmat` path. Remaining:
     `simpleskybox`/`skygradient` mesh sky shaders still generic; broader custom-shader
     coverage and more accurate Unity built-in uniform mapping; non-PCM audio; scene
     streaming.

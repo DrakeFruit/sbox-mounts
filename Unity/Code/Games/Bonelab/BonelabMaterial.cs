@@ -28,7 +28,7 @@ internal static class BonelabMaterial
 
 			var fallback = property.Dimension == 4 ? WhiteCube()
 				: property.DefaultName == "black" ? Texture.Black : Texture.White;
-			material.Set( property.Name, texture ?? fallback );
+			material.Set( BonelabRuntimeShader.SurfaceTextureName( property.Name ), texture ?? fallback );
 		}
 
 		return material;

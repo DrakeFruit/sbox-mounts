@@ -18,6 +18,7 @@ internal static class BonelabDxbcHlsl
 	static readonly Regex VectorConstructor = new( @"\b(?<type>float4|int4|uint4|double4)\((?<args>[^()]*)\)" );
 	static readonly Regex RegisterOperand = new( @"^\s*(?<register>r\d+)\.(?<lanes>[xyzw]+)\s*$" );
 	static readonly Regex ConstantRegister = new( @"\bcb(?<buffer>\d+)\[(?<register>\d+)\]" );
+	static readonly Regex SampleCallStart = new( @"(?:(?<texture>t\d+)|(?<surface>i))\.(?<method>Sample(?:Level|Grad|Bias|CmpLevelZero|Cmp)?|Gather4)\(" );
 
 	public static IReadOnlyDictionary<int, int> TextureSlots( string source )
 	{
@@ -80,6 +81,8 @@ internal static class BonelabDxbcHlsl
 			}
 
 			var op = InstructionName( pendingInstruction );
+			bool saturate = op.EndsWith( "_sat", StringComparison.Ordinal );
+			if ( saturate ) op = op[..^4];
 			var match = Assignment.Match( line );
 			if ( !match.Success )
 			{
@@ -90,13 +93,15 @@ internal static class BonelabDxbcHlsl
 			var left = match.Groups["left"].Value;
 			var right = match.Groups["right"].Value;
 			var lanes = DestinationMask.Match( left );
-			int width = lanes.Success ? lanes.Groups[1].Length : 4;
+			string destinationLanes = lanes.Success ? lanes.Groups[1].Value : "xyzw";
+			int width = destinationLanes.Length;
 
 			right = FixTextureCalls( right, textures );
 			if ( op == "and" && TryBooleanAnd( right, lanes, comparisonRegisters, out var booleanAnd ) )
 				right = booleanAnd;
 			else if ( op is not ("dp2" or "dp3" or "dp4" or "dp2add") )
-				right = TrimExpression( right, width );
+				right = TrimExpression( right, width, destinationLanes );
+			if ( saturate ) right = $"saturate({right})";
 
 			output.Append( match.Groups["indent"].Value )
 				.Append( left ).Append( " = " ).Append( right ).AppendLine( ";" );
@@ -180,19 +185,97 @@ internal static class BonelabDxbcHlsl
 		} );
 	}
 
-	static string TrimExpression( string expression, int width )
+	static string TrimExpression( string expression, int width, string destinationLanes )
 	{
-		expression = TrimSwizzles( expression, width );
-		if ( width >= 4 ) return expression;
-
-		return VectorConstructor.Replace( expression, match =>
+		var samples = new List<(string Token, string Call)>();
+		expression = ProtectSurfaceSamples( expression, samples );
+		if ( width < 4 )
 		{
-			var args = match.Groups["args"].Value.Split( ',' ).Select( x => x.Trim() ).ToArray();
-			if ( args.Length <= width ) return match.Value;
-			if ( width == 1 ) return args[0];
-			var type = match.Groups["type"].Value;
-			return $"{type[..^1]}{width}({string.Join( ", ", args.Take( width ) )})";
+			expression = SelectDestinationSwizzles( expression, destinationLanes );
+			expression = VectorConstructor.Replace( expression, match =>
+			{
+				var args = match.Groups["args"].Value.Split( ',' ).Select( x => x.Trim() ).ToArray();
+				var selected = new string[destinationLanes.Length];
+				for ( int i = 0; i < selected.Length; i++ )
+				{
+					int lane = LaneIndex( destinationLanes[i] );
+					selected[i] = args[Math.Min( lane, args.Length - 1 )];
+				}
+				if ( width == 1 ) return selected[0];
+				var type = match.Groups["type"].Value;
+				return $"{type[..^1]}{width}({string.Join( ", ", selected )})";
+			} );
+
+			// DXBC texture sample instructions can write only one or two destination lanes.
+			// Keep the full coordinate vector inside i.Sample(...), but select the same number
+			// of result lanes when that sample is the whole right-hand expression.
+			if ( samples.Count == 1 && string.Equals( expression.Trim(), samples[0].Token, StringComparison.Ordinal ) )
+				expression = expression.Trim() + "." + destinationLanes;
+		}
+
+		foreach ( var (token, call) in samples )
+			expression = expression.Replace( token, call, StringComparison.Ordinal );
+		return expression;
+	}
+
+	static int LaneIndex( char lane ) => lane switch
+	{
+		'x' => 0,
+		'y' => 1,
+		'z' => 2,
+		'w' => 3,
+		_ => 0
+	};
+
+	static string SelectDestinationSwizzles( string expression, string destinationLanes ) =>
+		Swizzle.Replace( expression, match =>
+		{
+			var selected = match.Groups["lanes"].Value;
+			var result = new char[destinationLanes.Length];
+			for ( int i = 0; i < result.Length; i++ )
+			{
+				int lane = LaneIndex( destinationLanes[i] );
+				result[i] = selected[Math.Min( lane, selected.Length - 1 )];
+			}
+			return $"{match.Groups["value"].Value}.{new string( result )}";
 		} );
+
+	static string ProtectSurfaceSamples( string expression, List<(string Token, string Call)> samples )
+	{
+		var output = new StringBuilder( expression.Length );
+		int cursor = 0;
+		while ( cursor < expression.Length )
+		{
+			var match = SampleCallStart.Match( expression, cursor );
+			if ( !match.Success )
+			{
+				output.Append( expression, cursor, expression.Length - cursor );
+				break;
+			}
+
+			int start = match.Index;
+			int open = match.Index + match.Length - 1;
+			int depth = 1, close = open + 1;
+			for ( ; close < expression.Length && depth > 0; close++ )
+			{
+				if ( expression[close] == '(' ) depth++;
+				else if ( expression[close] == ')' ) depth--;
+			}
+			if ( depth != 0 )
+			{
+				output.Append( expression, cursor, expression.Length - cursor );
+				break;
+			}
+
+			output.Append( expression, cursor, start - cursor );
+			string token = $"__SURFACE_SAMPLE_{samples.Count}__";
+			string call = expression[start..close];
+			samples.Add( (token, call) );
+			output.Append( token );
+			cursor = close;
+		}
+
+		return output.ToString();
 	}
 
 	static string TrimSwizzles( string expression, int width ) =>
@@ -217,8 +300,9 @@ internal static class BonelabDxbcHlsl
 		var terms = new string[destLanes.Length];
 		for ( int i = 0; i < terms.Length; i++ )
 		{
-			char a = aLanes[Math.Min( i, aLanes.Length - 1 )];
-			char b = bLanes[Math.Min( i, bLanes.Length - 1 )];
+			int lane = LaneIndex( destLanes[i] );
+			char a = aLanes[Math.Min( lane, aLanes.Length - 1 )];
+			char b = bLanes[Math.Min( lane, bLanes.Length - 1 )];
 			terms[i] = $"({operands.Groups["a"].Value}.{a} != 0 && {operands.Groups["b"].Value}.{b} != 0) ? 1.0 : 0.0";
 		}
 

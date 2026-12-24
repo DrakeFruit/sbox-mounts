@@ -243,9 +243,15 @@ internal sealed class MapLoader : SceneLoader<GameMount>
 			for ( int i = 0; i < Math.Min( renderer.Materials.Length, available ); i++ )
 			{
 				var material = Host.LoadMaterial( renderer.Materials[i] );
+				int surface = renderer.FirstSubMesh + i;
+				if ( DecalBuilder.TryCreateOverlay( Host.PathOf( renderer.Materials[i] ), mesh, surface, matrix, material, out var overlay ) )
+				{
+					AddPart( geometry, part.Mesh, mesh, surface, matrix, overlay, false );
+					continue;
+				}
 				if ( lightmapTexture is not null )
 					material = LightmapMaterial( material, lightmap, lightmapDirection, lightmapTexture, lightmapDirectionTexture );
-				AddPart( geometry, part.Mesh, mesh, renderer.FirstSubMesh + i, matrix, material, renderer.CastsShadows, lightmap, lightmapTiling );
+				AddPart( geometry, part.Mesh, mesh, surface, matrix, material, renderer.CastsShadows, lightmap, lightmapTiling );
 			}
 		}
 	}

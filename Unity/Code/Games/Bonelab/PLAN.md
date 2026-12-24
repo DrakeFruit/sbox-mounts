@@ -271,7 +271,10 @@ Status: **M0 done · M1 done · M2 done · M3 done (polish ongoing) · M4 done �
   color and BC7 direction maps with UV2, applies Unity's `DecodeDirectionalLightmap`
   (converting the Unity Y-up direction vector to s&box Z-up axes), and adds albedo ×
   baked radiance while keeping the surface lit so realtime **non-baked** lights still
-  apply. Baked lights are no longer recreated as realtime lights (hub 391→1, gunrange
+  apply. BONELAB's BC7 direction maps are opaque RGB (alpha is always 1), so the packed
+  directional scale is unavailable; the half-Lambert factor is clamped to `[0, 1]` and
+  the alpha divisor to `>= 0.25` so bright HDR lightmap spots cannot amplify into white
+  concrete. Baked lights are no longer recreated as realtime lights (hub 391→1, gunrange
   90→1, minedive 1309→0-ish). Non-baked lights use `MapRealtimeLightScale = 1` rather
   than the baked fallback `MapLightScale = 0.2`; this restores Halfway Park's sun
   contrast. Dynamic/unlightmapped props still need a small nearby fill-light/probe pass

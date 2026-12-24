@@ -86,8 +86,12 @@ public struct Standard : ISurface
 				// The direction map is in Unity's Y-up world space; convert to s&box's Z-up axes.
 				float3 dirUnity = dir.rgb - 0.5;
 				float3 dirWorld = float3( dirUnity.z, -dirUnity.x, dirUnity.y );
-				float halfLambert = dot( normalize( bakedNormal ), dirWorld ) + 0.5;
-				baked *= halfLambert / max( 1e-4, dir.a );
+				// BONELAB's direction maps are BC7 RGB (alpha is always 1), so the packed
+				// alpha rebalancing coefficient is unavailable. Keep the half-Lambert term
+				// within [0, 1] so directionality only attenuates the HDR baked radiance
+				// instead of amplifying bright lightmap spots or subtracting light.
+				float halfLambert = saturate( dot( normalize( bakedNormal ), dirWorld ) + 0.5 );
+				baked *= halfLambert / max( 0.25, dir.a );
 			}
 		}
 

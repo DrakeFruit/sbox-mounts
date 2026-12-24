@@ -397,6 +397,7 @@ public sealed class Mount : GameMount
 			var shader = await BonelabRuntimeShader.CompileAsync( data.Shader, data );
 			if ( shader is not null )
 				return BonelabMaterial.CreateRuntimeHoloWall( this, path, data, shader );
+			Log.Warning( $"[BONELAB] Holo shader family '{key}' failed for material '{path}'; using the standard fallback." );
 		}
 
 		return BonelabMaterial.Create( this, path, data, key );

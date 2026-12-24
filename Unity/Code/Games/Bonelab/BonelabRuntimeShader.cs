@@ -79,6 +79,7 @@ internal static class BonelabRuntimeShader
 		if ( openBrace < 0 || closeBrace < 0 )
 			throw new InvalidDataException( "Could not find the pixel entry point in the generated HLSL." );
 
+		bool surfaceSkyLayout = !Regex.IsMatch( pixelSource, @"\binput\.texcoord(?:4|5|6|7|8)\b" );
 		var body = pixelSource[(openBrace + 1)..closeBrace];
 		body = body.Replace( "ShaderOutput output;", "" );
 		body = body.Replace( "return output;", "" );
@@ -96,11 +97,19 @@ internal static class BonelabRuntimeShader
 		var fields = new StringBuilder();
 		foreach ( var property in data.TextureProperties() )
 		{
-			if ( !textureBindings.Values.Contains( property.Name, StringComparer.Ordinal ) ) continue;
+			if ( !textureBindings.Values.Contains( SurfaceTextureName( property.Name ), StringComparer.Ordinal ) ) continue;
 			bool cube = property.Dimension == 4;
 			if ( cube || property.Name == "_EmissionMask" ) fields.Append( "[Srgb] " );
-			fields.AppendLine( cube ? $"\tTextureCube {property.Name};" : $"\tTexture2D {property.Name};" );
+			var field = SurfaceTextureName( property.Name );
+			fields.AppendLine( cube ? $"\tTextureCube {field};" : $"\tTexture2D {field};" );
 		}
+
+		string texcoord0 = surfaceSkyLayout ? "float4( uWorldUnity, 1.0 )" : "float4( 0, 0, 0, 0 )";
+		string texcoord3 = surfaceSkyLayout ? "float4( i.Uv, 0, 0 )" : "float4( uNormalUnity, uWorldUnity.x )";
+		string texcoord4 = surfaceSkyLayout ? "float4( 0, 0, 0, 0 )" : "float4( uTangentUnity, uWorldUnity.y )";
+		string texcoord5 = surfaceSkyLayout ? "float4( 0, 0, 0, 0 )" : "float4( uBitangentUnity, uWorldUnity.z )";
+		string texcoord7 = surfaceSkyLayout ? "float4( 0, 0, 0, 0 )" : "float4( i.Uv2, 0, 0 )";
+		string texcoord8 = surfaceSkyLayout ? "float4( 0, 0, 0, 0 )" : "float4( i.Uv, 0, 0 )";
 
 		return $$"""
 import sbox.surface.v1;
@@ -132,23 +141,26 @@ public struct BonelabRuntimeHoloWall : ISurface
 		float3 uBitangentUnity = float3( -i.TangentV.y, i.TangentV.z, i.TangentV.x );
 		float3 uLightDirection = normalize( float3( i.SunDirection.y, -i.SunDirection.x, -i.SunDirection.z ) );
 
-		float4 v_texcoord0 = float4( 0, 0, 0, 0 );
+		float4 v_texcoord0 = {{texcoord0}};
 		float4 v_texcoord1 = float4( 0, 0, 0, 0 );
 		float4 v_texcoord2 = float4( 0, 0, 0, 0 );
-		float4 v_texcoord3 = float4( uNormalUnity, uWorldUnity.x );
-		float4 v_texcoord4 = float4( uTangentUnity, uWorldUnity.y );
-		float4 v_texcoord5 = float4( uBitangentUnity, uWorldUnity.z );
-		float4 v_texcoord7 = float4( i.Uv2, 0, 0 );
-		float4 v_texcoord8 = float4( i.Uv, 0, 0 );
+		float4 v_texcoord3 = {{texcoord3}};
+		float4 v_texcoord4 = {{texcoord4}};
+		float4 v_texcoord5 = {{texcoord5}};
+		float4 v_texcoord7 = {{texcoord7}};
+		float4 v_texcoord8 = {{texcoord8}};
 		ShaderOutput output = (ShaderOutput)0;
 {{body}}
 		o.Albedo = output.sv_target0.rgb;
-		o.Opacity = 1;
+		o.Opacity = output.sv_target0.a;
 		o.Unlit = true;
 	}
 }
 """;
 	}
+
+	public static string SurfaceTextureName( string propertyName ) =>
+		"g_t" + propertyName.TrimStart( '_' );
 
 	static Dictionary<int, string> TextureBindings( string source, IReadOnlyList<UnityShaderTextureProperty> properties )
 	{
@@ -163,12 +175,12 @@ public struct BonelabRuntimeHoloWall : ISurface
 			{
 				// Unity built-in probe cubes (t4/t5 here) have no material property.
 				// Sampling the material cubemap for those too renders extra sky copies.
-				if ( nextCube < cubeCandidates.Length ) result[register] = cubeCandidates[nextCube++].Name;
+				if ( nextCube < cubeCandidates.Length ) result[register] = SurfaceTextureName( cubeCandidates[nextCube++].Name );
 				continue;
 			}
 			if ( dimension != 2 ) continue;
 			if ( twoDCandidates.Length == 0 ) continue;
-			result[register] = twoDCandidates[Math.Min( next2D++, twoDCandidates.Length - 1 )].Name;
+			result[register] = SurfaceTextureName( twoDCandidates[Math.Min( next2D++, twoDCandidates.Length - 1 )].Name );
 		}
 		return result;
 	}

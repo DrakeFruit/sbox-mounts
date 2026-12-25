@@ -87,7 +87,7 @@ file sealed class PropBuilder( GameMount mount, ModelSource source )
 			}
 			if ( indices.Count == 0 ) continue;
 
-			var result = new Mesh( mount.LoadMaterial( group.Key ) ) { Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) ) };
+			var result = new Mesh( mount.ResolveMaterial( path, group.Key ) ) { Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) ) };
 			result.CreateVertexBuffer( vertices.Count, vertices );
 			result.CreateIndexBuffer( indices.Count, indices );
 			builder.AddMesh( result );

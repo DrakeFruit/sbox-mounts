@@ -80,7 +80,7 @@ internal sealed partial class CharacterBuilder( GameMount mount, ModelSource sou
 		foreach ( var bone in bones ) builder.AddBone( bone.Name, bone.Pose.Position, bone.Pose.Rotation, bone.Parent < 0 ? null : bones[bone.Parent].Name );
 		foreach ( var part in parts )
 			for ( int i = 0; i < Math.Min( part.Renderer.Materials.Length, part.Mesh.SubMeshes.Length ); i++ )
-				AddMesh( builder, part.Node, part.Mesh, part.Bones, i, part.Renderer.Materials[i] );
+				AddMesh( builder, path, part.Node, part.Mesh, part.Bones, i, part.Renderer.Materials[i] );
 
 		if ( limbs is not null )
 			AddPhysics( builder, physics, limbs );
@@ -164,7 +164,7 @@ internal sealed partial class CharacterBuilder( GameMount mount, ModelSource sou
 		return axes < 0.02f && difference.Translation.Length() < 0.1f;
 	}
 
-	void AddMesh( ModelBuilder builder, SceneNode node, MeshData mesh, SceneNode[] skeleton, int surface, ObjectRef material )
+	void AddMesh( ModelBuilder builder, string model, SceneNode node, MeshData mesh, SceneNode[] skeleton, int surface, ObjectRef material )
 	{
 		var part = mesh.SubMeshes[surface];
 		if ( part.IndexCount == 0 ) return;
@@ -191,6 +191,8 @@ internal sealed partial class CharacterBuilder( GameMount mount, ModelSource sou
 				Normal = Geometry.Direction( Geometry.NormalMatrix( matrix ), vertex.Normal ),
 				Tangent = new( tangent.x, tangent.y, tangent.z, vertex.Tangent.w ),
 				TexCoord = vertex.TexCoord,
+				TexCoord2 = vertex.TexCoord2,
+				TexCoord3 = vertex.TexCoord3,
 				Color = vertex.Color,
 				BlendIndices = new( (byte)joints[skin.Bone0], (byte)joints[skin.Bone1], (byte)joints[skin.Bone2], (byte)joints[skin.Bone3] ),
 				BlendWeights = Weights( skin.Weights )
@@ -199,7 +201,7 @@ internal sealed partial class CharacterBuilder( GameMount mount, ModelSource sou
 		}
 
 		var triangles = Geometry.Indices( mesh, part, places[0] );
-		var result = new Mesh( mount.LoadMaterial( material ) ) { Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) ) };
+		var result = new Mesh( mount.ResolveMaterial( model, material ) ) { Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) ) };
 		result.CreateVertexBuffer( vertices.Length, vertices.AsSpan() );
 		result.CreateIndexBuffer( triangles.Length, triangles.AsSpan() );
 		foreach ( var shape in mesh.BlendShapes )

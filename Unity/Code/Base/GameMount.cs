@@ -106,8 +106,11 @@ public abstract class GameMount : BaseGameMount
 	internal string ShaderName( ObjectRef shader ) => shaders.Value.GetValueOrDefault( shader, "" );
 	internal Texture LoadTexture( ObjectRef texture ) => PathOf( texture ) is { } path ? Texture.Load( path ) : null;
 	internal Material LoadMaterial( ObjectRef material ) => PathOf( material ) is { } path ? Material.Load( path ) : null;
+	internal virtual Material ResolveMaterial( string model, ObjectRef material ) => LoadMaterial( material );
 	internal virtual IEnumerable<string> BundleFiles( BaseFileSystem files ) => [];
+	internal virtual int ResourceIndexVersion => 0;
 	internal virtual bool IsModel( string name ) => true;
+	internal virtual bool IsModelNode( string name ) => true;
 	internal virtual bool IsMap( string scene ) => true;
 	internal virtual string MapTitle( string scene ) => scene;
 	internal virtual void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader ) { }

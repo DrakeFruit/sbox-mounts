@@ -12,6 +12,7 @@ internal static class ResourceIndex
 		var settings = managers.All( ClassId.PlayerSettings ).First();
 		var guid = Convert.ToHexString( managers.Open( settings.Id, 16 ).Take( 16 ) );
 		var key = $"unity:{mount.Ident}:v14:{guid}";
+		if ( mount.ResourceIndexVersion > 0 ) key += $":{mount.ResourceIndexVersion}";
 		if ( bundles.Length > 0 )
 		{
 			var names = bundles.Select( path => $"{path}:{mount.Data.Length( path )}" );
@@ -158,6 +159,7 @@ internal static class ResourceIndex
 				if ( !mount.IsModel( root.Name ) || (!prefab && !root.IsActive) ) continue;
 				foreach ( var (node, kind, key) in ModelSource.Find( mount, root, prefab ) )
 				{
+					if ( !mount.IsModelNode( node.Name ) ) continue;
 					int alias = models.GetValueOrDefault( key, -1 );
 					if ( alias < 0 )
 					{

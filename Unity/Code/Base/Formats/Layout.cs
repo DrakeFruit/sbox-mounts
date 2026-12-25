@@ -45,7 +45,9 @@ internal sealed class Layout
 	bool Has( ClassId type, string field, bool fallback ) =>
 		fields.TryGetValue( type, out var names ) ? names.Contains( field ) : fallback;
 
-	public int TextureFlags( ClassId type ) => Has( type, "m_DownscaleFallback", !AtLeast( 6000, 3 ) ) ? 8 : 4;
+	// Texture2D dropped the fallback-format fields in Unity 6, leaving only the aligned
+	// alpha-channel flag before the dimensions.
+	public int TextureFlags( ClassId type ) => Has( type, "m_DownscaleFallback", !AtLeast( 6000 ) ) ? 8 : 4;
 	public bool HasMipGroup( ClassId type ) => Has( type, "m_MipmapLimitGroupName", AtLeast( 2022, 2 ) );
 	public bool HasCookingOptions => Has( ClassId.Mesh, "m_CookingOptions", AtLeast( 2022, 1 ) );
 	public bool HasLayerOverrides( ClassId type ) => Has( type, "m_IncludeLayers", AtLeast( 2022, 2 ) );

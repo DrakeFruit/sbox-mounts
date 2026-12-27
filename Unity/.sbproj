@@ -10,7 +10,9 @@
   "PublishUsedAssetsOnly": false,
   "PackageReferences": [],
   "EditorReferences": null,
-  "Mounts": [],
+  "Mounts": [
+    "bonelab"
+  ],
   "IsStandaloneOnly": false,
   "AI": {
     "EnableMcpCommunication": true

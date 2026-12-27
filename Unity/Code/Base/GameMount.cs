@@ -70,9 +70,13 @@ public abstract class GameMount : BaseGameMount
 			if ( loader is ModelLoader model ) OnModel( context, asset, name, entry.Parent, model );
 		}
 
+		AddExtraResources( context );
 		IsMounted = true;
 		return Task.CompletedTask;
 	}
+
+	/// <summary>Registers additional mounted resources, such as gameplay prefabs built from converted content.</summary>
+	internal virtual void AddExtraResources( MountContext context ) { }
 
 	static string SafeName( string name )
 	{
@@ -118,6 +122,8 @@ public abstract class GameMount : BaseGameMount
 	internal virtual float MapLightScale => 1;
 	/// <summary>Whether prefab roots in this file make top-level models. Null means one of the game's loose files.</summary>
 	internal virtual bool IsModelSource( string file ) => true;
+	/// <summary>Bump when what this mount indexes changes, so old cached indexes are rebuilt.</summary>
+	internal virtual int IndexRevision => 0;
 	internal virtual bool IsMap( string scene ) => true;
 	internal virtual string MapTitle( string scene ) => scene;
 	internal virtual void OnModel( MountContext context, ObjectRef obj, string name, string parent, ModelLoader loader ) { }
@@ -126,12 +132,16 @@ public abstract class GameMount : BaseGameMount
 	internal virtual bool IsPlayerStart( SceneNode node ) => false;
 	internal virtual bool IsHidden( int layer ) => false;
 	internal virtual bool IsHidden( SceneNode node ) => IsHidden( node.Layer );
+	/// <summary>Authoring-only navmesh blocker volumes, replaced with real navigation blockers instead of rendered meshes.</summary>
+	internal virtual bool IsNavBlocker( SceneNode node ) => false;
 	internal virtual bool IsMarker( string material ) => false;
 	internal virtual bool GenerateRagdolls => false;
 	internal virtual void ConfigureBodies( ModelSource physics, List<PhysicsBodyBuilder> bodies ) { }
 	/// <summary>Called after the scene's static geometry, dynamic bodies and joints have been built.</summary>
 	internal virtual void OnMapBuilt( SerializedFile[] levels, IReadOnlyDictionary<ObjectRef, GameObject> bodies ) { }
 	internal virtual bool IsPassable( SceneNode node ) => false;
+	/// <summary>Whether a rigidbody stored directly in a level scene should be built as a physics object.</summary>
+	internal virtual bool IsMapPhysicsBody( SceneNode node ) => false;
 	internal virtual bool SkipPlacement( string model ) => false;
 	internal virtual void ConfigureSky( GameObject sky, RenderSettingsData settings ) { }
 	internal virtual string SurfaceName( string material ) => "default";

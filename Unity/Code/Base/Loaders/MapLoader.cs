@@ -2,9 +2,18 @@ using System.Numerics;
 
 namespace Unity;
 
-internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoader<GameMount>
+internal sealed class MapLoader : SceneLoader<GameMount>
 {
-	public override string Title => title;
+	readonly SerializedFile[] levels;
+	public override string Title { get; }
+
+	public MapLoader( SerializedFile level, string title ) : this( [level], title ) { }
+
+	public MapLoader( SerializedFile[] levels, string title )
+	{
+		this.levels = levels;
+		Title = title;
+	}
 
 	readonly Dictionary<ObjectRef, MeshData> meshes = [];
 	readonly Dictionary<(ObjectRef Mesh, int Surface), StaticGeometry.Part> parts = [];
@@ -15,13 +24,18 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 
 	protected override void BuildScene()
 	{
-		using var scan = level.Scan();
+		var scans = new IDisposable[levels.Length];
 		try
 		{
+			for ( int i = 0; i < levels.Length; i++ ) scans[i] = levels[i].Scan();
+
 			var geometry = new StaticGeometry();
-			foreach ( var root in SceneNode.Roots( level ) )
-				if ( root.IsActive ) Visit( root, null, geometry, ModelSource.LowerLods( root ) );
-			foreach ( var joint in level.All( ClassId.ConfigurableJoint ) ) AddJoint( joint.Open().Reference(), JointData.Read( joint ) );
+			foreach ( var level in levels )
+			{
+				foreach ( var root in SceneNode.Roots( level ) )
+					if ( root.IsActive ) Visit( root, null, geometry, ModelSource.LowerLods( root ) );
+				foreach ( var joint in level.All( ClassId.ConfigurableJoint ) ) AddJoint( joint.Open().Reference(), JointData.Read( joint ) );
+			}
 
 			var world = new GameObject( true, "World" );
 			models = geometry.Build( world, Path );
@@ -32,10 +46,15 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 				collider.Physics = physics;
 				collider.Static = true;
 			}
-			BuildEnvironment( new( level.All( ClassId.RenderSettings ).First() ) );
+
+			var settings = levels.Select( level => level.All( ClassId.RenderSettings ).FirstOrDefault() ).FirstOrDefault( s => !s.IsNull );
+			if ( !settings.IsNull ) BuildEnvironment( new( settings ) );
+
+			Host.OnMapBuilt( levels, bodies );
 		}
 		finally
 		{
+			foreach ( var scan in scans ) scan?.Dispose();
 			meshes.Clear();
 			parts.Clear();
 			bodies.Clear();
@@ -57,6 +76,7 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 
 	void Visit( SceneNode node, GameObject owner, StaticGeometry geometry, HashSet<ObjectRef> lowerLods )
 	{
+		if ( Host.IsHidden( node ) ) return;
 		var placement = Host.ModelFor( node.Object );
 		if ( placement is not null && Host.SkipPlacement( placement.Path ) ) return;
 		if ( placement is not null && ModelSource.IsSeparate( node ) && Model.Load( placement.Path ) is { IsError: false } model )
@@ -199,13 +219,13 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 	/// <summary>Makes lights as strong as Unity's, which have their intensity at a distance of one meter.</summary>
 	const float Attenuation = 10000 / (Space.Scale * Space.Scale);
 
-	static void AddLight( SceneNode node, LightData data, GameObject owner )
+	void AddLight( SceneNode node, LightData data, GameObject owner )
 	{
 		// Baked lights are only in lightmaps, so they do nothing by themselves.
-		if ( !data.IsEnabled || data.IsBaked ) return;
+		if ( !data.IsEnabled || data.IsBaked && !Host.UseBakedLights ) return;
 		var go = Place( node, owner, node.Name );
 		var color = data.Color.ToLinear();
-		var linear = new Color( color.x, color.y, color.z ) * data.Intensity;
+		var linear = new Color( color.x, color.y, color.z ) * (data.Intensity * Host.MapLightScale);
 		Light light;
 		switch ( data.Type )
 		{
@@ -286,7 +306,8 @@ internal sealed class MapLoader( SerializedFile level, string title ) : SceneLoa
 		}
 
 		Host.ConfigureSky( sky, settings );
-		sky.AddComponent<AmbientLight>().Color = new( settings.Ambient.x, settings.Ambient.y, settings.Ambient.z );
+		var ambient = Host.MapAmbient( settings );
+		sky.AddComponent<AmbientLight>().Color = new( ambient.x, ambient.y, ambient.z );
 
 		if ( !settings.HasFog || !settings.IsLinearFog ) return;
 		// This fog fades out below its object's height, so it's placed above everything.

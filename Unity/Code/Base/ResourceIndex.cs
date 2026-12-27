@@ -115,6 +115,13 @@ internal static class ResourceIndex
 			if ( mount.IsMap( name ) ) entries.Add( new( level.Name, 0, Kind.Scene, name ) );
 		}
 
+		foreach ( var (file, name) in mount.ExtraMaps() )
+		{
+			if ( mount.Data.File( file ) is not { } level ) continue;
+			IndexModels( level, false );
+			entries.Add( new( file, 0, Kind.Scene, name ) );
+		}
+
 		// Animated and physics prefabs can share the exact same skinned mesh. Never pair
 		// different rigs by name or choose between ambiguous matches.
 		var rigs = new Dictionary<ObjectRef, int>();
@@ -152,6 +159,7 @@ internal static class ResourceIndex
 
 		void IndexModels( SerializedFile file, bool prefab )
 		{
+			if ( prefab && !mount.IsModelSource( mount.Data.SourceOf( file.Name ) ) ) return;
 			using var scan = file.Scan();
 			foreach ( var root in SceneNode.Roots( file ) )
 			{

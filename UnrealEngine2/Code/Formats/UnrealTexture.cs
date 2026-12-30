@@ -45,8 +45,9 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 		return reader.ReadIndex() > 0;
 	}
 
-	public static UnrealTexture Read( Stream stream, UnrealPackage package, UnrealPackage.Export export, bool topLevelOnly = false, ImportedPalette readImport = null, bool headerOnly = false )
+	public static UnrealTexture Read( Stream stream, UnrealPackage package, UnrealPackage.Export export, bool topLevelOnly = false, ImportedPalette readImport = null, bool headerOnly = false, Func<UnrealPackage, UnrealPackage.Export, long, byte[]> readBulk = null )
 	{
+		if ( package.IsBioshock ) return ReadBioshock( stream, package, export, readBulk );
 		using var reader = new BinaryReader( stream, System.Text.Encoding.UTF8, leaveOpen: true );
 		HashSet<int> emptyFrames = null;
 		while ( true )
@@ -137,6 +138,108 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 		return new( format, width, height, populated, pixels );
 	}
 
+	static UnrealTexture ReadBioshock( Stream stream, UnrealPackage package, UnrealPackage.Export export, Func<UnrealPackage, UnrealPackage.Export, long, byte[]> readBulk )
+	{
+		using var reader = new ExportReader( stream, package, export );
+		TextureFormat format = TextureFormat.Rgba8;
+		int width = 0, height = 0;
+		bool masked = false;
+		while ( reader.ReadTag( out var tag ) )
+		{
+			switch ( tag.Name )
+			{
+				case "Format": format = BioshockFormat( reader.ReadByte() ); break;
+				case "USize": width = reader.ReadInt32(); break;
+				case "VSize": height = reader.ReadInt32(); break;
+				case "bMasked": masked = tag.BoolValue; break;
+			}
+			stream.Position = tag.End;
+		}
+
+		long end = reader.End;
+		int check = reader.ReadInt32();
+		int version = ReadTribesVersion( reader, check );
+		long cachedBulk = version >= 1 ? reader.ReadInt64() : 0;
+		int mipCount = reader.ReadIndex();
+		if ( mipCount <= 0 || mipCount > 31 ) throw new InvalidDataException( "Invalid BioShock texture mip count." );
+		long pixelOffset = 0;
+		int pixelBytes = 0, mipWidth = 0, mipHeight = 0;
+		for ( int i = 0; i < mipCount; i++ )
+		{
+			int mipCheck = reader.ReadInt32();
+			int mipVersion = ReadTribesVersion( reader, mipCheck );
+			if ( mipVersion == 1 ) SkipBioshockLazyArray( reader, end );
+			long skip = reader.ReadInt32();
+			reader.ReadInt32(); // Desktop build fields.
+			reader.ReadInt32();
+			int count = reader.ReadIndex();
+			long dataStart = stream.Position;
+			if ( count < 0 || dataStart + count > end || skip < dataStart + count || skip + 10 > end )
+				throw new InvalidDataException( "Invalid BioShock texture mip." );
+			if ( i == 0 )
+			{
+				pixelOffset = dataStart;
+				pixelBytes = count;
+				stream.Position = skip;
+				mipWidth = reader.ReadInt32();
+				mipHeight = reader.ReadInt32();
+				reader.ReadByte(); // UBits
+				reader.ReadByte(); // VBits
+			}
+			else stream.Position = skip + 10;
+		}
+		if ( width == 0 ) width = mipWidth;
+		if ( height == 0 ) height = mipHeight;
+		if ( width <= 0 || height <= 0 || width != mipWidth || height != mipHeight )
+			throw new InvalidDataException( "Invalid BioShock texture dimensions." );
+		if ( format == TextureFormat.P8 ) throw new InvalidDataException( "Paletted BioShock textures are not supported yet." );
+
+		byte[] pixels;
+		if ( pixelBytes > 0 )
+		{
+			pixels = new byte[pixelBytes];
+			stream.Position = pixelOffset;
+			stream.ReadExactly( pixels );
+		}
+		else if ( cachedBulk > 0 && readBulk is not null ) pixels = readBulk( package, export, cachedBulk );
+		else throw new InvalidDataException( "BioShock texture has no stored pixels." );
+		if ( pixels is null || pixels.Length == 0 ) throw new InvalidDataException( "BioShock texture pixel data is missing." );
+
+		long expected = MipBytes( format, width, height );
+		if ( pixels.Length < expected || expected > int.MaxValue ) throw new InvalidDataException( "BioShock texture pixel data is incomplete." );
+		if ( pixels.Length > expected ) pixels = pixels[..(int)expected];
+		if ( masked ) { /* Alpha test is configured on the material through bMasked. */ }
+		return new UnrealTexture( format, width, height, 1, pixels );
+	}
+
+	static TextureFormat BioshockFormat( byte value ) => value switch
+	{
+		0 => TextureFormat.P8,
+		3 => TextureFormat.Dxt1,
+		5 => TextureFormat.Rgba8,
+		7 => TextureFormat.Dxt3,
+		8 => TextureFormat.Dxt5,
+		12 or 13 or 14 => TextureFormat.Dxt5, // DXT5N / 3DC normal maps
+		_ => throw new InvalidDataException( $"Unsupported BioShock texture format {value}." )
+	};
+
+	static int ReadTribesVersion( BinaryReader reader, int check )
+	{
+		if ( check == 3 ) { reader.ReadInt32(); return reader.ReadInt32(); }
+		if ( check == 4 ) return reader.ReadInt32();
+		throw new InvalidDataException( $"Unexpected BioShock object header {check}." );
+	}
+
+	static void SkipBioshockLazyArray( BinaryReader reader, long end )
+	{
+		long skip = reader.ReadInt32();
+		reader.ReadInt32();
+		reader.ReadInt32();
+		int count = reader.ReadIndex();
+		if ( count < 0 || skip < 0 || skip > end ) throw new InvalidDataException( "Invalid BioShock lazy array." );
+		reader.BaseStream.Position = skip;
+	}
+
 	static long MipBytes( TextureFormat format, int w, int h ) => format switch
 	{
 		TextureFormat.Dxt1 or TextureFormat.Dxt3 or TextureFormat.Dxt5 =>
@@ -218,9 +321,9 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 	internal static void ReadPalette( BinaryReader reader, UnrealPackage package, UnrealPackage.Export palette, Span<byte> colors )
 	{
 		var stream = reader.BaseStream;
-		stream.Position = palette.Offset;
-		long end = stream.Position + palette.Size;
-		while ( PropertyTag.Read( reader, package.Names, end, out var tag ) ) stream.Position = tag.End;
+		stream.Position = palette.Offset + (package.IsBioshock ? 8 : 0);
+		long end = (long)palette.Offset + palette.Size;
+		while ( PropertyTag.Read( reader, package, end, out var tag ) ) stream.Position = tag.End;
 		if ( package.ClassName( palette ) != "Palette" || reader.ReadIndex() != 256 || stream.Position + 1024 > end )
 			throw new InvalidDataException( "Invalid texture palette." );
 		stream.ReadExactly( colors );

@@ -101,7 +101,9 @@ public abstract partial class GameMount
 			{
 				var level = source.Levels[i];
 				if ( level.RigidSections.Length != 0 ) throw new InvalidDataException( "Unsupported rigid skeletal render section." );
-				var vertices = DecodeVertices( level, source, basis, space.UnitsToInches );
+				var vertices = level.BioVertices is not null
+					? DecodeBioshockVertices( level, source, basis, space.UnitsToInches )
+					: DecodeVertices( level, source, basis, space.UnitsToInches );
 				if ( included is not null )
 				{
 					// Collapse discarded skin influences onto the waist, keeping UVs and material slots intact.
@@ -209,6 +211,24 @@ public abstract partial class GameMount
 			}
 			if ( point != level.SkinPoints.Length || offset + 4 != level.SkinStream.Length || BitConverter.ToUInt32( level.SkinStream, offset ) != uint.MaxValue )
 				throw new InvalidDataException( "Invalid skin stream terminator." );
+			return vertices;
+		}
+
+		static SkinVertex[] DecodeBioshockVertices( Lod level, UnrealSkeletalMesh source, Rotation basis, float unitsToInches )
+		{
+			var sourceVertices = level.BioVertices;
+			var vertices = new SkinVertex[sourceVertices.Length];
+			for ( int i = 0; i < vertices.Length; i++ )
+			{
+				var v = sourceVertices[i];
+				ref var vertex = ref vertices[i];
+				vertex.Position = basis * ToEngine( (v.Position - source.Origin) * source.Scale ) * unitsToInches;
+				var normal = basis * ToEngine( v.Normal / source.Scale ).Normal;
+				(vertex.Normal, vertex.Tangent) = VertexFrame( normal );
+				vertex.Uv = v.Uv;
+				vertex.Bones = new( v.Bone0, v.Bone1, v.Bone2, v.Bone3 );
+				vertex.Weights = new( v.Weight0, v.Weight1, v.Weight2, v.Weight3 );
+			}
 			return vertices;
 		}
 

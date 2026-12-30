@@ -7,25 +7,30 @@ namespace UnrealEngine2.Formats;
 internal sealed class ExportReader : BinaryReader
 {
 	readonly string[] names;
+	readonly UnrealPackage package;
 	public long End { get; private set; }
 
 	// FColor is serialized in RGBA order, independently of its native memory layout.
 	public Color32[] ReadColors() => ReadPackedArray( 4, b => new Color32( b[0], b[1], b[2], b[3] ) );
 
 	public ExportReader( Stream stream, UnrealPackage package, UnrealPackage.Export export )
-		: this( stream, package, export.Offset, export.Size ) { }
+		: this( stream, package, export.Offset + (package.IsBioshock ? 8 : 0), export.Size, export.Offset ) { }
 
 	public ExportReader( Stream stream, UnrealPackage package, int offset, int size )
+		: this( stream, package, offset, size, offset ) { }
+
+	ExportReader( Stream stream, UnrealPackage package, int offset, int size, int exportOffset )
 		: base( stream, Encoding.UTF8, leaveOpen: true )
 	{
+		this.package = package;
 		names = package.Names;
 		stream.Position = offset;
-		End = stream.Position + size;
+		End = exportOffset + size;
 	}
 
-	public bool ReadTag( out PropertyTag tag ) => PropertyTag.Read( this, names, End, out tag );
+	public bool ReadTag( out PropertyTag tag ) => PropertyTag.Read( this, package, End, out tag );
 
-	public bool ReadTag( PropertyTag parent, out PropertyTag tag ) => PropertyTag.Read( this, names, parent.End, out tag );
+	public bool ReadTag( PropertyTag parent, out PropertyTag tag ) => PropertyTag.Read( this, package, parent.End, out tag );
 
 	public void ReadActorHeader( UnrealPackage.Export export )
 	{

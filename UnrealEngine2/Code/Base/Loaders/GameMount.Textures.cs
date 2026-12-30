@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Text;
 using Sandbox;
 using Sandbox.Mounting;
 using UnrealEngine2.Formats;
@@ -7,6 +10,68 @@ namespace UnrealEngine2.Base;
 
 public abstract partial class GameMount
 {
+	Dictionary<string, List<(string File, int Offset, int Size)>> bioshockBulk;
+
+	static string ReadBioshockString( BinaryReader reader )
+	{
+		int length = reader.ReadIndex();
+		if ( length <= 0 || length > 4096 ) throw new InvalidDataException( "Invalid BioShock string." );
+		var bytes = new byte[length * 2];
+		reader.BaseStream.ReadExactly( bytes );
+		return Encoding.Unicode.GetString( bytes, 0, bytes.Length - 2 );
+	}
+
+	void ReadBioshockBulkCatalog()
+	{
+		bioshockBulk = new( StringComparer.OrdinalIgnoreCase );
+		using var stream = files.OpenRead( "ContentBaked/pc/BulkContent/Catalog.bdc" );
+		using var reader = new BinaryReader( stream, Encoding.UTF8, leaveOpen: true );
+		if ( reader.ReadByte() != 0 ) throw new InvalidDataException( "Unsupported BioShock bulk catalog byte order." );
+		reader.ReadInt64();
+		reader.ReadInt32();
+		int fileCount = reader.ReadIndex();
+		for ( int i = 0; i < fileCount; i++ )
+		{
+			reader.ReadInt64();
+			string fileName = ReadBioshockString( reader );
+			int itemCount = reader.ReadIndex();
+			for ( int j = 0; j < itemCount; j++ )
+			{
+				string objectName = ReadBioshockString( reader );
+				ReadBioshockString( reader ); // Package name.
+				reader.ReadInt32();
+				int offset = reader.ReadInt32();
+				int size = reader.ReadInt32();
+				reader.ReadInt32();
+				reader.ReadInt32();
+				if ( !bioshockBulk.TryGetValue( objectName, out var list ) ) bioshockBulk[objectName] = list = new();
+				list.Add( (fileName, offset, size) );
+			}
+		}
+	}
+
+	internal byte[] ReadBioshockBulk( UnrealPackage package, UnrealPackage.Export export, long cachedSize )
+	{
+		if ( bioshockBulk is null ) ReadBioshockBulkCatalog();
+		string name = package.ObjectName( export.Object );
+		if ( !bioshockBulk.TryGetValue( name, out var entries ) ) return null;
+		(string File, int Offset, int Size) best = default;
+		long bestDelta = long.MaxValue;
+		foreach ( var entry in entries )
+		{
+			long delta = Math.Abs( entry.Size - cachedSize );
+			if ( delta > 0x4000 || delta >= bestDelta ) continue;
+			best = entry;
+			bestDelta = delta;
+		}
+		if ( bestDelta == long.MaxValue ) return null;
+		using var stream = files.OpenRead( $"ContentBaked/pc/BulkContent/{best.File}" );
+		stream.Position = best.Offset;
+		var data = new byte[best.Size];
+		stream.ReadExactly( data );
+		return data;
+	}
+
 	sealed class BitmapFile( string file ) : ResourceLoader<GameMount>
 	{
 		protected override object Load()
@@ -50,7 +115,9 @@ public abstract partial class GameMount
 		public UnrealTexture Read( bool topLevelOnly = false, bool headerOnly = false )
 		{
 			using var stream = Host.files.OpenRead( file );
-			return cube ? UnrealTexture.ReadCube( stream, package, export, ReadImportedFace, Host.ReadImportedPalette ) : UnrealTexture.Read( stream, package, export, topLevelOnly, Host.ReadImportedPalette, headerOnly );
+			return cube ? UnrealTexture.ReadCube( stream, package, export, ReadImportedFace, Host.ReadImportedPalette )
+				: UnrealTexture.Read( stream, package, export, topLevelOnly, Host.ReadImportedPalette, headerOnly,
+					package.IsBioshock ? Host.ReadBioshockBulk : null );
 		}
 
 		UnrealTexture ReadImportedFace( int index )
@@ -63,11 +130,14 @@ public abstract partial class GameMount
 
 		public Texture Build( string path )
 		{
-			var texture = Read( headerOnly: !cube );
+			var texture = Read( headerOnly: !cube && !package.IsBioshock );
 			var format = PixelFormat( texture.Format );
 			if ( cube )
 				return Texture.CreateCube( texture.Width, texture.Height, format ).WithName( path )
 					.WithMips( texture.Levels ).WithData( texture.Pixels ).WithStaticUsage().Finish();
+			if ( package.IsBioshock )
+				return Texture.Create( texture.Width, texture.Height, format ).WithName( path )
+					.WithData( texture.Pixels ).WithStaticUsage().Finish();
 			var files = Host.files;
 			var filename = file;
 			return Texture.Create( texture.Width, texture.Height, format ).WithName( path )

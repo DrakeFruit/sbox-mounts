@@ -43,10 +43,12 @@ public abstract partial class GameMount : BaseGameMount
 			return files.FindFile( directory, pattern ).Select( name => (root, $"{directory}/{name}") );
 		} );
 
+	protected virtual bool IncludePackage( string path ) => true;
+
 	protected void AddPackages( MountContext context, string folder, string pattern, params string[] roots )
 	{
 		var ignoredClasses = new HashSet<string>();
-		foreach ( var group in FindContent( folder, pattern, roots ).GroupBy( entry => System.IO.Path.GetFileName( entry.Path ), StringComparer.OrdinalIgnoreCase ) )
+		foreach ( var group in FindContent( folder, pattern, roots ).Where( entry => IncludePackage( entry.Path ) ).GroupBy( entry => System.IO.Path.GetFileName( entry.Path ), StringComparer.OrdinalIgnoreCase ) )
 		{
 			var names = group.Count() > 1 ? new HashSet<string>( StringComparer.OrdinalIgnoreCase ) : null;
 			bool first = true;
@@ -139,6 +141,9 @@ public abstract partial class GameMount : BaseGameMount
 						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new MaterialReference( path, package, export, type == "OpacityModifier" ) );
 						break;
 					case "Shader":
+					case "WindowShader":
+					case "PlantShader":
+					case "FacingShader":
 						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new ShaderMaterial( path, package, export ) );
 						break;
 					case "Cubemap":

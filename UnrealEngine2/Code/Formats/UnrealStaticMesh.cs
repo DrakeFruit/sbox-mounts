@@ -19,6 +19,8 @@ internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, Me
 			stream.Position = tag.End;
 		}
 
+		if ( package.IsBioshock ) return ReadBioshock( reader, stream, materials, vertexColor );
+
 		reader.Skip( 41 ); // Primitive bounding box and sphere.
 		var sections = reader.ReadArray( 14, () => new Section( reader.ReadInt32(), reader.ReadUInt16(), reader.ReadUInt16(),
 			reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16() ) );
@@ -82,6 +84,56 @@ internal sealed record UnrealStaticMesh( Section[] Sections, int[] Materials, Me
 		}
 
 		static Vector3 Vector( ReadOnlySpan<byte> b ) => new( ReadSingleLittleEndian( b ), ReadSingleLittleEndian( b[4..] ), ReadSingleLittleEndian( b[8..] ) );
+
+		static UnrealStaticMesh ReadBioshock( ExportReader reader, Stream stream, int[] materials, bool vertexColor )
+		{
+			reader.Skip( 41 ); // Primitive bounding box and sphere.
+			int tribesHeader = reader.ReadInt32();
+			if ( tribesHeader == 3 ) reader.ReadInt32();
+			else if ( tribesHeader != 4 ) throw new InvalidDataException( $"Unexpected BioShock mesh header {tribesHeader}." );
+			reader.ReadInt32(); // Tribes/BioShock header version.
+			var sections = reader.ReadArray( 14, () => new Section( reader.ReadInt32(), reader.ReadUInt16(), reader.ReadUInt16(),
+				reader.ReadUInt16(), reader.ReadUInt16(), reader.ReadUInt16() ) );
+			reader.Skip( 25 ); // Bounding box, serialized a second time.
+
+			int vertexCount = reader.ReadIndex();
+			if ( vertexCount < 0 || (long)vertexCount * 48 > reader.End - stream.Position )
+				throw new InvalidDataException( "Invalid BioShock vertex stream." );
+			var vertices = new MeshVertex[vertexCount];
+			for ( int i = 0; i < vertices.Length; i++ )
+			{
+				var position = reader.ReadVector();
+				reader.ReadVector(); // Tangent basis X.
+				reader.ReadVector(); // Tangent basis Y.
+				var normal = reader.ReadVector();
+				vertices[i] = new MeshVertex( position, normal );
+			}
+
+			int uvCount = reader.ReadIndex();
+			if ( uvCount < 0 || uvCount > 8 ) throw new InvalidDataException( "Invalid BioShock UV stream count." );
+			var uvs = new MeshUvChannel[uvCount];
+			for ( int i = 0; i < uvs.Length; i++ )
+			{
+				var coordinates = reader.ReadPackedArray( 8, b => new Vector2( ReadSingleLittleEndian( b ), ReadSingleLittleEndian( b[4..] ) ) );
+				int channel = reader.ReadInt32();
+				if ( coordinates.Length != vertices.Length ) throw new InvalidDataException( "Incomplete BioShock UV channel." );
+				uvs[i] = new MeshUvChannel( (uint)channel < 8 ? channel : i, coordinates );
+			}
+
+			var indices = reader.ReadPackedArray( 2, ReadUInt16LittleEndian );
+			reader.ReadInt32(); // Index stream revision.
+
+			foreach ( var section in sections )
+			{
+				if ( section.PrimitiveCount == 0 ) continue;
+				int count = section.IsStrip == 0 ? section.PrimitiveCount * 3 : section.PrimitiveCount + 2;
+				if ( section.MaxVertex >= vertices.Length || section.FirstIndex + count > indices.Length )
+					throw new InvalidDataException( "Section exceeds its render buffers." );
+				foreach ( int index in indices.AsSpan( section.FirstIndex, count ) )
+					if ( index < section.MinVertex || index > section.MaxVertex ) throw new InvalidDataException( "Invalid section vertex index." );
+			}
+			return new( sections, materials, vertices, [], uvs, indices, [], vertexColor );
+		}
 
 		int ReadSlot()
 		{

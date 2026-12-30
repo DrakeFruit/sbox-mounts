@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using static System.Buffers.Binary.BinaryPrimitives;
 
@@ -24,6 +25,19 @@ internal sealed partial class UnrealBsp
 	{
 		using var reader = new ExportReader( stream, package, model );
 		while ( reader.ReadTag( out var tag ) ) stream.Position = tag.End;
+		if ( package.IsBioshock )
+		{
+			var data = ReadBioshock( stream, package, reader );
+			Vectors = data.Vectors;
+			Points = data.Points;
+			Nodes = data.Nodes;
+			Surfaces = data.Surfaces;
+			Vertices = data.Vertices;
+			Sections = data.Sections;
+			Lightmaps = data.Lightmaps;
+			zoneActors = data.ZoneActors;
+			return;
+		}
 		reader.Skip( 41 ); // Primitive bounding box and sphere.
 		Vectors = reader.ReadArray( 12, reader.ReadVector );
 		Points = reader.ReadArray( 12, reader.ReadVector );
@@ -169,6 +183,186 @@ internal sealed partial class UnrealBsp
 			if ( index == -1 ) return front ? node.FrontZone : node.BackZone;
 		}
 		return 0;
+	}
+
+	readonly record struct RawBioshockNode( Vector3 Normal, float Distance, int FirstVertex, int Surface, int Back, int Front,
+		byte BackZone, byte FrontZone, int VertexCount );
+	readonly record struct BioshockBspData( Vector3[] Vectors, Vector3[] Points, Node[] Nodes, Surface[] Surfaces,
+		int[] Vertices, Section[] Sections, LightmapAtlas[] Lightmaps, int[] ZoneActors );
+
+	static int ReadBioshockVersion( ExportReader reader )
+	{
+		int check = reader.ReadInt32();
+		if ( check == 3 ) { reader.ReadInt32(); return reader.ReadInt32(); }
+		if ( check == 4 ) return reader.ReadInt32();
+		throw new InvalidDataException( $"Unexpected BioShock model header {check}." );
+	}
+
+	static BioshockBspData ReadBioshock( Stream stream, UnrealPackage package, ExportReader reader )
+	{
+		reader.Skip( 41 ); // Primitive bounding box and sphere.
+		ReadBioshockVersion( reader );
+		var vectors = reader.ReadArray( 12, reader.ReadVector );
+		var points = reader.ReadArray( 12, reader.ReadVector );
+
+		int nodeCount = reader.ReadIndex();
+		if ( nodeCount < 0 || (long)nodeCount * 100 > reader.End - stream.Position )
+			throw new InvalidDataException( "Invalid BioShock BSP node count." );
+		var rawNodes = new RawBioshockNode[nodeCount];
+		for ( int i = 0; i < nodeCount; i++ )
+		{
+			var normal = reader.ReadVector();
+			float distance = reader.ReadSingle();
+			reader.Skip( 8 ); // Zone mask.
+			reader.Skip( 8 ); // Unknown node fields.
+			int firstVertex = reader.ReadInt32();
+			int surface = reader.ReadInt32();
+			int back = reader.ReadInt32();
+			int front = reader.ReadInt32();
+			reader.ReadInt32(); // Coplanar link.
+			reader.Skip( 16 ); // Exclusive sphere bound.
+			reader.ReadInt32(); // Collision bound.
+			reader.ReadInt32(); // Render bound.
+			byte backZone = reader.ReadByte();
+			byte frontZone = reader.ReadByte();
+			int vertexCount = reader.ReadByte();
+			reader.Skip( 1 ); // Node flags.
+			reader.Skip( 8 ); // Leaves.
+			reader.Skip( 4 ); // Lightmap index.
+			reader.Skip( 8 ); // Stored section/first vertex; rebuilt below.
+			rawNodes[i] = new( normal, distance, firstVertex, surface, back, front, backZone, frontZone, vertexCount );
+		}
+
+		int surfaceCount = reader.ReadIndex();
+		if ( surfaceCount < 0 || (long)surfaceCount * 40 > reader.End - stream.Position )
+			throw new InvalidDataException( "Invalid BioShock BSP surface count." );
+		var surfaces = new Surface[surfaceCount];
+		for ( int i = 0; i < surfaceCount; i++ )
+		{
+			ReadBioshockVersion( reader );
+			int material = reader.ReadIndex();
+			uint flags = reader.ReadUInt32();
+			int pBase = reader.ReadInt32(), vNormal = reader.ReadInt32(), texU = reader.ReadInt32(), texV = reader.ReadInt32();
+			reader.ReadInt32(); // Brush poly / lightmap info.
+			reader.ReadIndex(); // Source brush actor.
+			reader.Skip( 20 ); // Plane and lightmap scale.
+			if ( (uint)pBase >= (uint)points.Length || (uint)vNormal >= (uint)vectors.Length
+				|| (uint)texU >= (uint)vectors.Length || (uint)texV >= (uint)vectors.Length )
+				throw new InvalidDataException( "Invalid BioShock BSP surface reference." );
+			surfaces[i] = new( material, flags, pBase, vNormal, texU, texV );
+		}
+
+		int vertCount = reader.ReadIndex();
+		if ( vertCount < 0 || (long)vertCount * 8 > reader.End - stream.Position )
+			throw new InvalidDataException( "Invalid BioShock BSP vertex count." );
+		var verts = new int[vertCount];
+		for ( int i = 0; i < vertCount; i++ )
+		{
+			verts[i] = reader.ReadInt32();
+			reader.ReadInt32(); // Shared side.
+		}
+
+		// BioShock stores render sections and lightmaps after the vertex pool. Rebuild render sections from the BSP polygons here.
+		var builders = new List<(int Material, List<RenderVertex> Vertices)>();
+		var sectionsByMaterial = new Dictionary<int, int>();
+		var uvScales = new Dictionary<int, (float U, float V)>();
+		var nodes = new Node[nodeCount];
+		for ( int i = 0; i < nodeCount; i++ )
+		{
+			var raw = rawNodes[i];
+			int section = 0, firstRender = 0;
+			if ( raw.VertexCount >= 3 )
+			{
+				if ( (uint)raw.Surface >= (uint)surfaces.Length || raw.FirstVertex < 0 || raw.FirstVertex + raw.VertexCount > verts.Length )
+					throw new InvalidDataException( "Invalid BioShock BSP node." );
+				var surface = surfaces[raw.Surface];
+				if ( !sectionsByMaterial.TryGetValue( surface.Material, out section ) )
+				{
+					section = builders.Count;
+					sectionsByMaterial.Add( surface.Material, section );
+					builders.Add( (surface.Material, new List<RenderVertex>()) );
+				}
+				var list = builders[section].Vertices;
+				firstRender = list.Count;
+				if ( !uvScales.TryGetValue( surface.Material, out var scale ) )
+				{
+					scale = (1f / 256f, 1f / 256f);
+					try
+					{
+						if ( TryGetTextureSize( stream, package, surface.Material, out int width, out int height ) )
+							scale = (1f / width, 1f / height);
+					}
+					catch ( InvalidDataException ) { }
+					uvScales.Add( surface.Material, scale );
+				}
+				var basePoint = points[surface.Origin];
+				var uAxis = vectors[surface.TextureU];
+				var vAxis = vectors[surface.TextureV];
+				var normal = raw.Normal.Normal;
+				if ( normal.IsNearZeroLength ) normal = vectors[surface.Normal].Normal;
+				for ( int k = 0; k < raw.VertexCount; k++ )
+				{
+					int vertex = verts[raw.FirstVertex + k];
+					if ( (uint)vertex >= (uint)points.Length ) throw new InvalidDataException( "Invalid BioShock BSP vertex reference." );
+					var point = points[vertex];
+					list.Add( new RenderVertex( point,
+						new Vector2( Vector3.Dot( point - basePoint, uAxis ) * scale.U, Vector3.Dot( point - basePoint, vAxis ) * scale.V ),
+						Vector2.Zero, normal ) );
+				}
+			}
+			nodes[i] = new( raw.FirstVertex, raw.Surface, raw.VertexCount, section, firstRender,
+				raw.BackZone, raw.FrontZone, raw.Normal, raw.Distance, raw.Back, raw.Front );
+		}
+
+		var sections = new Section[builders.Count];
+		for ( int i = 0; i < builders.Count; i++ )
+			sections[i] = new( builders[i].Vertices.ToArray(), builders[i].Material, 0, 0 );
+		return new( vectors, points, nodes, surfaces, verts, sections, [], [] );
+	}
+
+	static bool TryGetTextureSize( Stream stream, UnrealPackage package, int reference, out int width, out int height, int depth = 0 )
+	{
+		width = height = 0;
+		if ( depth > 4 || reference <= 0 || reference > package.Exports.Length ) return false;
+		var export = package.Exports[reference - 1];
+		string type = package.ClassName( export );
+		long saved = stream.Position;
+		try
+		{
+			if ( type is "Texture" or "MovieTexture" or "Cubemap" or "ConstantColor" )
+			{
+				using var reader = new ExportReader( stream, package, export );
+				while ( reader.ReadTag( out var tag ) )
+				{
+					if ( tag.Name == "USize" ) width = reader.ReadInt32();
+					else if ( tag.Name == "VSize" ) height = reader.ReadInt32();
+					stream.Position = tag.End;
+				}
+				return width > 0 && height > 0;
+			}
+			if ( type is "Shader" or "WindowShader" or "PlantShader" or "FacingShader" )
+			{
+				var shader = UnrealShader.Read( stream, package, export );
+				if ( shader.Diffuse != 0 && shader.Diffuse != reference
+					&& TryGetTextureSize( stream, package, shader.Diffuse, out width, out height, depth + 1 ) )
+					return true;
+				return false;
+			}
+			int candidate = 0;
+			using ( var reader = new ExportReader( stream, package, export ) )
+			{
+				while ( reader.ReadTag( out var tag ) )
+				{
+					if ( candidate == 0 && tag.Type == 5
+						&& tag.Name is "Material" or "Diffuse" or "Material1" or "Texture" or "Parent" or "AliveDiffuse" or "EdgeDiffuse" or "FacingDiffuse" )
+						candidate = reader.ReadIndex();
+					stream.Position = tag.End;
+				}
+			}
+			return candidate != 0 && candidate != reference
+				&& TryGetTextureSize( stream, package, candidate, out width, out height, depth + 1 );
+		}
+		finally { stream.Position = saved; }
 	}
 
 	static Node ReadNode( ExportReader reader )

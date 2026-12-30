@@ -7,13 +7,18 @@ internal sealed class UnrealZone
 {
 	public Color Ambient { get; }
 	public bool DistanceFog { get; }
-	public Color FogColor { get; } = Color.Black;
+	public Color FogColor { get; }
 	public Vector2 FogRange { get; }
 
 	public UnrealZone( Stream stream, UnrealPackage package, UnrealPackage.Export export )
 	{
 		byte brightness = 0, hue = 0, saturation = 255;
 		float start = 3000, end = 8000;
+		bool fogEnabled = false, fogStartSet = false, fogEndSet = false, fogColorSet = false;
+		uint bioHigh = 0, bioLow = 0, bioHighFallback = 0, bioLowFallback = 0;
+		float bioHighMul = 1, bioLowMul = 1, bioHighMulFallback = 1, bioLowMulFallback = 1, groundRatio = 0.15f;
+		bool hasBioHigh = false, hasBioHighFallback = false, hasBioLow = false, hasBioLowFallback = false;
+		var fogColor = Color.Black;
 		using var reader = new ExportReader( stream, package, export );
 		reader.ReadActorHeader( export );
 		while ( reader.ReadTag( out var tag ) )
@@ -23,16 +28,67 @@ internal sealed class UnrealZone
 				case "AmbientBrightness": brightness = reader.ReadByte(); break;
 				case "AmbientHue": hue = reader.ReadByte(); break;
 				case "AmbientSaturation": saturation = reader.ReadByte(); break;
-				case "bDistanceFog": DistanceFog = tag.BoolValue; break;
-				case "DistanceFogStart": start = reader.ReadSingle(); break;
-				case "DistanceFogEnd": end = reader.ReadSingle(); break;
-				case "DistanceFogColor":
-					FogColor = Color32.FromRgb( reader.ReadUInt32() ).ToColor( srgb: true );
+				case "bDistanceFog":
+				case "NormalEnableDistanceFog":
+					fogEnabled |= tag.BoolValue;
 					break;
+				case "DistanceFogStart":
+					if ( !fogStartSet ) start = reader.ReadSingle();
+					fogStartSet = true;
+					break;
+				case "NormalDistanceFogStart":
+					if ( !fogStartSet ) start = reader.ReadSingle();
+					break;
+				case "DistanceFogEnd":
+					if ( !fogEndSet ) end = reader.ReadSingle();
+					fogEndSet = true;
+					break;
+				case "NormalDistanceFogEnd":
+					if ( !fogEndSet ) end = reader.ReadSingle();
+					break;
+				case "DistanceFogColor":
+					if ( !fogColorSet )
+					{
+						fogColor = Color32.FromRgb( reader.ReadUInt32() ).ToColor( srgb: true );
+						fogColorSet = true;
+					}
+					break;
+				case "NormalDistanceFogColor":
+					if ( !fogColorSet ) fogColor = Color32.FromRgb( reader.ReadUInt32() ).ToColor( srgb: true );
+					break;
+				case "CurrentAmbientColorHigh": bioHigh = reader.ReadUInt32(); hasBioHigh = true; break;
+				case "NormalPressureAmbientColorHigh": bioHighFallback = reader.ReadUInt32(); hasBioHighFallback = true; break;
+				case "CurrentAmbientColorLow": bioLow = reader.ReadUInt32(); hasBioLow = true; break;
+				case "NormalPressureAmbientColorLow": bioLowFallback = reader.ReadUInt32(); hasBioLowFallback = true; break;
+				case "CurrentAmbientColorHighMultiplier": bioHighMul = reader.ReadSingle(); break;
+				case "NormalPressureAmbientColorHighMultiplier": bioHighMulFallback = reader.ReadSingle(); break;
+				case "CurrentAmbientColorLowMultiplier": bioLowMul = reader.ReadSingle(); break;
+				case "NormalPressureAmbientColorLowMultiplier": bioLowMulFallback = reader.ReadSingle(); break;
+				case "CurrentAmbientXGroundRatio": groundRatio = reader.ReadSingle(); break;
+				case "NormalPressureAmbientXGroundRatio": groundRatio = reader.ReadSingle(); break;
 			}
 			stream.Position = tag.End;
 		}
-		Ambient = LightColor( hue, saturation, brightness );
+
+		if ( hasBioHigh || hasBioHighFallback )
+		{
+			uint highRaw = hasBioHigh ? bioHigh : bioHighFallback;
+			uint lowRaw = hasBioLow ? bioLow : ( hasBioLowFallback ? bioLowFallback : 0 );
+			float highMul = hasBioHigh ? bioHighMul : bioHighMulFallback;
+			float lowMul = hasBioLow ? bioLowMul : ( hasBioLowFallback ? bioLowMulFallback : 1f );
+			var high = Color32.FromRgb( highRaw ).ToColor( srgb: true );
+			var low = Color32.FromRgb( lowRaw ).ToColor( srgb: true );
+			float lowWeight = Math.Clamp( groundRatio, 0f, 1f );
+			// The engine evaluates the two-colour gradient per normal; use the wall-weighted average for the global scene ambient.
+			Ambient = new Color(
+				( high.r * ( 1f - lowWeight ) + low.r * lowWeight ) * highMul * 0.5f,
+				( high.g * ( 1f - lowWeight ) + low.g * lowWeight ) * highMul * 0.5f,
+				( high.b * ( 1f - lowWeight ) + low.b * lowWeight ) * highMul * 0.5f );
+		}
+		else Ambient = LightColor( hue, saturation, brightness );
+
+		DistanceFog = fogEnabled;
+		FogColor = fogColor;
 		FogRange = new( start, end );
 	}
 

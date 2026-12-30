@@ -83,7 +83,7 @@ internal readonly record struct PropertyTag( string Name, int Type, int ArrayInd
 					if ( parsed && Math.Abs( actual - end ) <= 16 ) end = actual;
 				}
 			}
-			catch ( InvalidDataException ) { }
+			catch ( Exception ) { }
 			stream.Position = restore;
 		}
 		tag = new( propertyName, type, index, type == 3 && flag, end );
@@ -91,5 +91,5 @@ internal readonly record struct PropertyTag( string Name, int Type, int ArrayInd
 	}
 
 	static bool IsNativeStruct( string name ) => name is "Vector" or "Rotator" or "Color" or "LinearColor" or "Coords" or "Vector2D"
-		or "Box" or "Sphere" or "Plane" or "Matrix" or "Quat" or "Scale" or "Rotation" or "Range" or "PointRegion" or "Guid" or "IntPoint" or "Vector4" or "TwoVectors";
+		or "Box" or "Sphere" or "Plane" or "Matrix" or "Quat" or "Scale" or "Rotation" or "Range" or "Guid" or "IntPoint" or "Vector4" or "TwoVectors";
 }

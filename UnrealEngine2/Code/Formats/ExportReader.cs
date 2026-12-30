@@ -34,6 +34,23 @@ internal sealed class ExportReader : BinaryReader
 
 	public void ReadActorHeader( UnrealPackage.Export export )
 	{
+		if ( package.IsBioshock )
+		{
+			// Actor exports carry a variable state-frame prefix ending with FName(-1, 0) before their tagged properties.
+			long start = BaseStream.Position;
+			long limit = Math.Min( End, start + 4096 );
+			int matched = 0;
+			while ( BaseStream.Position < limit )
+			{
+				byte b = ReadByte();
+				if ( b == (matched == 0 ? (byte)0x81 : (byte)0) )
+				{
+					if ( ++matched == 5 ) return;
+				}
+				else matched = b == 0x81 ? 1 : 0;
+			}
+			throw new InvalidDataException( "Missing BioShock actor state frame." );
+		}
 		if ( (export.Flags & 0x02000000) == 0 ) return; // RF_HasStack
 		int node = this.ReadIndex();
 		this.ReadIndex();

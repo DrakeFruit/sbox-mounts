@@ -7,6 +7,8 @@ internal enum OutputBlending : byte { Normal, Masked, Modulate, Translucent, Inv
 internal struct UnrealShader
 {
 	public int Diffuse, Opacity, Specular, SpecularityMask, SelfIllumination, SelfIlluminationMask, Detail, Fallback;
+	public uint DiffuseColor;
+	public bool HasDiffuseColor;
 	public float DetailScale;
 	public OutputBlending Blending;
 	public bool TwoSided, Wireframe, ModulateStaticLighting2X, PerformLightingOnSpecularPass;
@@ -67,6 +69,12 @@ internal struct UnrealShader
 			case "EdgeDiffuse":
 			case "FacingDiffuse":
 				shader.Diffuse = reader.ReadIndex();
+				break;
+			case "DiffuseColor":
+				if ( tag.End - stream.Position >= 4 ) { shader.DiffuseColor = reader.ReadUInt32(); shader.HasDiffuseColor = true; }
+				break;
+			case "Emissive":
+				if ( shader.SelfIllumination == 0 ) shader.SelfIllumination = reader.ReadIndex();
 				break;
 			case "OutputBlending": shader.Blending = (OutputBlending)reader.ReadByte(); break;
 			case "TwoSided": shader.TwoSided = tag.BoolValue; break;

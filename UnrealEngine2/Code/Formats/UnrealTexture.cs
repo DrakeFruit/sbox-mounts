@@ -141,14 +141,16 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 	static UnrealTexture ReadBioshock( Stream stream, UnrealPackage package, UnrealPackage.Export export, Func<UnrealPackage, UnrealPackage.Export, long, byte[]> readBulk )
 	{
 		using var reader = new ExportReader( stream, package, export );
-		TextureFormat format = TextureFormat.Rgba8;
-		int width = 0, height = 0;
+		// BioShock omits Format for the class default paletted format.
+		TextureFormat format = TextureFormat.P8;
+		int width = 0, height = 0, palette = 0;
 		bool masked = false;
 		while ( reader.ReadTag( out var tag ) )
 		{
 			switch ( tag.Name )
 			{
 				case "Format": format = BioshockFormat( reader.ReadByte() ); break;
+				case "Palette": palette = reader.ReadIndex(); break;
 				case "USize": width = reader.ReadInt32(); break;
 				case "VSize": height = reader.ReadInt32(); break;
 				case "bMasked": masked = tag.BoolValue; break;
@@ -192,8 +194,6 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 		if ( height == 0 ) height = mipHeight;
 		if ( width <= 0 || height <= 0 || width != mipWidth || height != mipHeight )
 			throw new InvalidDataException( "Invalid BioShock texture dimensions." );
-		if ( format == TextureFormat.P8 ) throw new InvalidDataException( "Paletted BioShock textures are not supported yet." );
-
 		byte[] pixels;
 		if ( pixelBytes > 0 )
 		{
@@ -207,6 +207,34 @@ internal sealed record UnrealTexture( TextureFormat Format, int Width, int Heigh
 
 		long expected = MipBytes( format, width, height );
 		if ( pixels.Length < expected || expected > int.MaxValue ) throw new InvalidDataException( "BioShock texture pixel data is incomplete." );
+		if ( format == TextureFormat.P8 )
+		{
+			Span<byte> colors = stackalloc byte[1024];
+			if ( palette > 0 && palette <= package.Exports.Length )
+			{
+				ReadPalette( reader, package, package.Exports[palette - 1], colors );
+			}
+			else
+			{
+				// Engine palettes live outside the map packages; use a grayscale ramp so the texture still renders.
+				for ( int i = 0; i < 256; i++ )
+				{
+					colors[i * 4] = colors[i * 4 + 1] = colors[i * 4 + 2] = (byte)i;
+					colors[i * 4 + 3] = 255;
+				}
+			}
+			if ( masked ) colors[..4].Clear();
+			var expanded = new byte[checked((int)expected * 4)];
+			for ( int i = 0; i < expected; i++ )
+			{
+				int color = pixels[i] * 4;
+				expanded[i * 4] = colors[color];
+				expanded[i * 4 + 1] = colors[color + 1];
+				expanded[i * 4 + 2] = colors[color + 2];
+				expanded[i * 4 + 3] = colors[color + 3];
+			}
+			return new UnrealTexture( format, width, height, 1, expanded );
+		}
 		if ( pixels.Length > expected ) pixels = pixels[..(int)expected];
 		if ( masked ) { /* Alpha test is configured on the material through bMasked. */ }
 		return new UnrealTexture( format, width, height, 1, pixels );

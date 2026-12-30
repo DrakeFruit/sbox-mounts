@@ -88,7 +88,7 @@ public abstract partial class GameMount : BaseGameMount
 						var lighting = new PlacedLightmap( path, package ) { Flags = ResourceFlags.DeveloperOnly };
 						context.Add( ResourceType.Texture, $"maps/{editionOwner}_lighting", lighting );
 						context.Add( ResourceType.Scene, $"maps/{editionOwner}", new LevelScene( path, package, export, lighting: lighting ) );
-						if ( Array.Exists( package.Exports, e => package.ClassName( e ) == "SkyZoneInfo" ) )
+						if ( !package.IsBioshock && Array.Exists( package.Exports, e => package.ClassName( e ) == "SkyZoneInfo" ) )
 							context.Add( ResourceType.Scene, $"maps/{editionOwner}_sky", new LevelScene( path, package, export, sky: true ) { Flags = ResourceFlags.DeveloperOnly } );
 						break;
 					case "Sound":
@@ -145,6 +145,25 @@ public abstract partial class GameMount : BaseGameMount
 					case "PlantShader":
 					case "FacingShader":
 						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new ShaderMaterial( path, package, export ) );
+						break;
+					case "FluidShader":
+					case "FluidSurfaceShader":
+					case "MaterialCascadingWater":
+						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new BioshockFluidMaterial( path, package, export ) );
+						break;
+					case "LightBeamShader":
+						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new BioshockLightBeamMaterial( path, package, export ) );
+						break;
+					case "MaterialColorFromLight":
+						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new BioshockMaterialColorFromLight( path, package, export ) );
+						break;
+					case "MaterialSequence":
+						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new BioshockSequenceMaterial( path, package, export ) );
+						break;
+					case "LayeredShader":
+					case "TargetedShader":
+					case "CausticShader":
+						context.Add( ResourceType.Material, MaterialPath( type, package.ObjectPath( export.Object, owner ) ), new BioshockFallbackMaterial( path, package, export ) );
 						break;
 					case "Cubemap":
 						context.Add( ResourceType.Texture, package.ObjectPath( export.Object, duplicate ? $"textures/{editionOwner}" : (textures ??= $"textures/{name}") ), new BitmapTexture( path, package, export, cube: true ) );

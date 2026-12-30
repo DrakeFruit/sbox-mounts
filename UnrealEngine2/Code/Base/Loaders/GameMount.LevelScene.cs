@@ -55,7 +55,7 @@ public abstract partial class GameMount
 			using var stream = Host.files.OpenRead( file );
 			var level = UnrealLevel.Read( stream, package, export );
 			var bsp = new UnrealBsp( stream, package, level.WorldModel );
-			var skyCamera = FindSkyCamera( stream, level );
+			var skyCamera = package.IsBioshock ? null : FindSkyCamera( stream, level );
 			byte skyZone = skyCamera?.Zone ?? 0;
 			var atlases = new Texture[bsp.Lightmaps.Length];
 			string owner = System.IO.Path.GetFileNameWithoutExtension( file );
@@ -128,7 +128,7 @@ public abstract partial class GameMount
 			}
 			if ( collision.Count > 0 ) builder.AddCollisionMesh( positions, collision.ToArray() );
 			var world = new GameObject( true, owner ) { IsStatic = true };
-			bool hasTerrain = AddTerrains( stream, level, builder, owner, world, skyZone );
+			bool hasTerrain = !package.IsBioshock && AddTerrains( stream, level, builder, owner, world, skyZone );
 			worldModel = builder.Create();
 			world.AddComponent<ModelRenderer>().Model = worldModel;
 			if ( !sky && (hasTerrain || collision.Count > 0) )
@@ -137,7 +137,7 @@ public abstract partial class GameMount
 				world.Scene.NavMesh.IsEnabled = true;
 			}
 			AddActors( stream, level, bsp, world, owner, skyZone );
-			if ( !sky ) Host.AddLevelGameplay( stream, package, level, owner );
+			if ( !sky && !package.IsBioshock ) Host.AddLevelGameplay( stream, package, level, owner );
 			if ( !sky && skyCamera is not null )
 			{
 				var background = new GameObject( true, "Sky" );
@@ -189,11 +189,18 @@ public abstract partial class GameMount
 			var ambient = new Dictionary<int, Vector3>();
 			var physicsClasses = new Dictionary<int, (string Mesh, float Scale)>();
 			var triggers = sky ? null : ReadMoverTriggers( stream, level );
+			if ( package.IsBioshock && !sky ) AddBioshockEnvironment( stream, level, world );
 			foreach ( int id in level.Actors )
 			{
 				if ( id == 0 ) continue;
 				var actor = package.Exports[id - 1];
 				var type = package.ClassName( actor );
+				if ( package.IsBioshock && !sky && type == "Light" )
+				{
+					AddBioshockLight( stream, actor, world );
+					continue;
+				}
+				if ( package.IsBioshock && type is "LevelInfo" or "ZoneInfo" ) continue;
 				if ( type == "AmbientSound" && !sky )
 				{
 					AddAmbientSound( stream, actor, world, owner, skyZone );

@@ -40,9 +40,14 @@ public abstract partial class GameMount
 		return AssetUri( package, MaterialFolder( type ), package.ObjectPath( reference, owner ), "vmat" );
 	}
 
-	Material LoadMaterial( UnrealPackage package, int slot, string owner ) => Material.Load( slot == 0
-		? AssetUri( package, "materials", "Engine/DefaultTexture", "vmat" )
-		: MaterialUri( package, slot, owner ) );
+	Material LoadMaterial( UnrealPackage package, int slot, string owner )
+	{
+		// BioShock maps import Engine/Engine_res defaults as external packages; those packages aren't mounted.
+		if ( package.IsBioshock && slot <= 0 ) return WhiteSurface;
+		return Material.Load( slot == 0
+			? AssetUri( package, "materials", "Engine/DefaultTexture", "vmat" )
+			: MaterialUri( package, slot, owner ) );
+	}
 
 	// One surface draws every UE2 material: bitmaps, combiners and shaders, and environment maps (IsEnvironment).
 	const string SurfaceShader = "shaders/ue2/finalblend.shader";
@@ -432,6 +437,18 @@ public abstract partial class GameMount
 			return null;
 		}
 
+		Material BuildBioshockFallback( UnrealShader shader )
+		{
+			var material = CreateSurface( Path );
+			uint color = shader.HasDiffuseColor ? shader.DiffuseColor : 0xffccccccu;
+			material.Set( "g_tColor", BioshockFlatTexture( $"{Path}/color", color, 1f ) );
+			bool masked = shader.Blending == OutputBlending.Masked;
+			var blend = shader.Opacity == 0 && shader.Blending == OutputBlending.Normal ? FrameBufferBlending.Overwrite : shader.FrameBufferBlend;
+			SetSurfaceFlags( material, blend, masked, shader.TwoSided );
+			if ( shader.SelfIllumination != 0 && shader.Diffuse == 0 ) material.Set( "g_flIlluminationMode", 1f );
+			return material;
+		}
+
 		Material Build( UnrealShader shader, string owner )
 		{
 			if ( shader.Wireframe || shader.ModulateStaticLighting2X
@@ -443,6 +460,7 @@ public abstract partial class GameMount
 				SetSurfaceFlags( invisible, FrameBufferBlending.Invisible, false, shader.TwoSided );
 				return invisible;
 			}
+			if ( package.IsBioshock && color == 0 ) return BuildBioshockFallback( shader );
 			if ( color == 0 && shader.Specular == 0 && shader.Opacity == 0 && shader.Detail == 0 && shader.Blending == OutputBlending.Normal )
 			{
 				var surface = CreateLitBitmap( Path );
@@ -451,9 +469,18 @@ public abstract partial class GameMount
 			}
 			if ( color == 0 ) return null;
 			TextureCoords coords = default;
-			var source = package.ClassName( color ) is "TexRotator" or "TexOscillator" or "Combiner" ? Material.Load( Host.MaterialUri( package, color, owner ) )
-				: Host.ReadBitmapInput( package, color, owner, out coords );
-			if ( source?.GetTexture( "g_tColor" ) is not { IsError: false } image ) return null;
+			Material source = null;
+			if ( color > 0 && color <= package.Exports.Length )
+			{
+				source = package.IsBioshock ? Material.Load( Host.MaterialUri( package, color, owner ) )
+					: package.ClassName( color ) is "TexRotator" or "TexOscillator" or "Combiner" ? Material.Load( Host.MaterialUri( package, color, owner ) )
+					: Host.ReadBitmapInput( package, color, owner, out coords );
+			}
+			if ( source?.GetTexture( "g_tColor" ) is not { IsError: false } image )
+			{
+				if ( package.IsBioshock ) return BuildBioshockFallback( shader );
+				return null;
+			}
 			bool separateOpacity = shader.Opacity != 0 && shader.Opacity != color;
 			bool vertexOpacity = separateOpacity && package.ClassName( shader.Opacity ) == "VertexColor";
 			Texture opacity = null;
@@ -461,12 +488,26 @@ public abstract partial class GameMount
 			TextureCoords opacityCoords = default;
 			if ( separateOpacity && !vertexOpacity )
 			{
-				var input = package.ClassName( shader.Opacity ) is "TexRotator" or "TexOscillator"
-					? movingOpacity = Material.Load( Host.MaterialUri( package, shader.Opacity, owner ) )
-					: Host.ReadBitmapInput( package, shader.Opacity, owner, out opacityCoords );
-				if ( input?.GetTexture( "g_tColor" ) is not { IsError: false } alpha ) return null;
-				if ( AnimatedLayer( input ) != 0 || input.Attributes.GetBool( "UE2Clamped" ) ) return null;
-				opacity = alpha;
+				Material input = null;
+				if ( shader.Opacity > 0 && shader.Opacity <= package.Exports.Length )
+					input = package.IsBioshock ? Material.Load( Host.MaterialUri( package, shader.Opacity, owner ) )
+						: package.ClassName( shader.Opacity ) is "TexRotator" or "TexOscillator"
+							? movingOpacity = Material.Load( Host.MaterialUri( package, shader.Opacity, owner ) )
+							: Host.ReadBitmapInput( package, shader.Opacity, owner, out opacityCoords );
+				if ( input?.GetTexture( "g_tColor" ) is not { IsError: false } alpha )
+				{
+					if ( package.IsBioshock ) { separateOpacity = false; }
+					else return null;
+				}
+				else
+				{
+					if ( AnimatedLayer( input ) != 0 || input.Attributes.GetBool( "UE2Clamped" ) )
+					{
+						if ( package.IsBioshock ) separateOpacity = false;
+						else return null;
+					}
+					else opacity = alpha;
+				}
 			}
 
 			Material material;
